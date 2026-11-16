@@ -1,0 +1,15 @@
+# Render free web service (Blueprint): Render dashboard > New > Blueprint > pick this repo > Apply.
+# Free plan: one instance (the game keeps rooms in memory, so it must stay one), sleeps after 15 min with no visitors and wakes on the next visit (~1 min);
+# rooms are lost when it sleeps. 750 free hours a month is enough to stay up 24/7 if something pings /healthz (e.g. a free UptimeRobot monitor).
+# TRUST_PROXY is left unset on purpose: Render's proxy chain is not pinned down, so client headers are ignored and the 24-connection cap acts as a cap on the whole room server.
+services:
+  - type: web
+    name: fourfold
+    runtime: docker
+    plan: free
+    region: ohio
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: NO_HTTPS
+        value: "1"

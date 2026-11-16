@@ -39,6 +39,8 @@ This is the recommended option for reliable multiplayer sessions. The repository
 4. Open the address Fly prints. Egress costs $0.02/GB in North America and Europe.
 
 ## Render
+Fastest: the repo has a `render.yaml` Blueprint (free plan, Docker, `NO_HTTPS=1`, health check `/healthz`). In the Render dashboard choose New > Blueprint, pick this repository, Apply. It sleeps after 15 idle minutes and wakes on the next visit (about a minute; rooms are lost). A free uptime monitor pinging `/healthz` every 10 minutes keeps it awake (750 free hours a month cover 24/7 for one service). `TRUST_PROXY` is left unset there, so the 24-connection cap covers the whole room server.
+
 Use this only for demonstration, not for active gameplay.
 1. Create a new Docker web service.
 2. Connect your GitHub repository.
