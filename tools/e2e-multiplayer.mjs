@@ -14,12 +14,12 @@ const srv = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT
 process.on('exit', () => srv.kill());      // also when something below throws
 for (let i = 0; i < 50; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/healthz`)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 150)); }
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
-const open = async (el) => { const ctx = await browser.newContext({ viewport: { width: 960, height: 540 } }); const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(String(e)));
-  await p.goto(`http://localhost:${PORT}/?room=${ROOM}#dev&auto=${el}&q=low`); await p.waitForFunction(() => window.ff && window.ff.me, null, { timeout: 60000 }); return { p, errs }; };
+const open = async (el, weapon = '') => { const ctx = await browser.newContext({ viewport: { width: 960, height: 540 } }); const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(String(e)));
+  await p.goto(`http://localhost:${PORT}/?room=${ROOM}#dev&auto=${el}&q=low${weapon ? '&weapon=' + weapon : ''}`); await p.waitForFunction(() => window.ff && window.ff.me, null, { timeout: 60000 }); return { p, errs }; };
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 const humans = (p) => p.evaluate(() => ff.ctx.fighters.filter((f) => !f.bot).map((f) => f.id + ':' + f.el));
 try {
-  const A = await open('fire'); await A.p.waitForTimeout(1500); const B = await open('water');
+  const A = await open('fire', 'khanda'); await A.p.waitForTimeout(1500); const B = await open('water', 'shamsher');
   await A.p.waitForTimeout(2500);
   const ha = await humans(A.p), hb = await humans(B.p);
   ok(ha.length === 2 && hb.length === 2, `both pages see two people (A: ${ha}, B: ${hb})`);
@@ -30,6 +30,26 @@ try {
   await B.p.waitForTimeout(700);
   const seen = await B.p.evaluate((id) => { const f = ff.ctx.fighters.find((q) => q.id === id); return f && { x: f.b.x, z: f.b.z }; }, target.id);
   ok(seen && Math.hypot(seen.x - target.x, seen.z - target.z) < 1.5, `B sees A move to spawn 3 (${JSON.stringify(seen)} vs ${target.x.toFixed(1)},${target.z.toFixed(1)})`);
+  // weapons (docs/ROUND8-WEAPONS.md): each page sees the other's weapon and its mesh; a blow is decided on the victim's client from the CASTER's weapon
+  const wOf = (p, id) => p.evaluate((i) => { const f = ff.ctx.fighters.find((q) => q.id === i); return f && { w: f.weapon, mesh: !!(f.model && f.model.weaponMesh && f.model.weaponMesh()) }; }, id);
+  const idA = await A.p.evaluate(() => ff.net.id), idB = await B.p.evaluate(() => ff.net.id);
+  const aSeenByB = await wOf(B.p, idA), bSeenByA = await wOf(A.p, idB);
+  ok(aSeenByB && aSeenByB.w === 'khanda' && aSeenByB.mesh && bSeenByA && bSeenByA.w === 'shamsher' && bSeenByA.mesh, `each page sees the other's weapon and its mesh (B sees A: ${JSON.stringify(aSeenByB)}, A sees B: ${JSON.stringify(bSeenByA)})`);
+  await B.p.evaluate(() => { const f = ff.me; f.weapon = 'trishul'; ff.net.pick(f.el, f.color, 'trishul'); });
+  await A.p.waitForTimeout(500);
+  const sw = await wOf(A.p, idB); ok(sw && sw.w === 'trishul', `B changes weapon (a pick): A sees ${JSON.stringify(sw)}`);
+  await B.p.evaluate(() => { const f = ff.me; f.weapon = 'shamsher'; ff.net.pick(f.el, f.color, 'shamsher'); });      // back
+  await B.p.evaluate(() => ff.net.pick('water', '#2a9df4', 'gada'));      // a foreign weapon: the server keeps the old one
+  await A.p.waitForTimeout(500);
+  const keep = await wOf(A.p, idB); ok(keep && keep.w === 'shamsher', `a weapon that is not Varuna's is refused by the server (A still sees ${keep && keep.w})`);
+  // a blow: A (khanda, fire) strikes B 1.8 m ahead; B's own client decides the damage from A's weapon: round(8 x 1.0 x 0.9) = 7
+  const base = await A.p.evaluate(() => { const f = ff.me, sp = ff.arena.spawns[0]; f.respawn(sp); return { x: f.b.x, y: f.b.y, z: f.b.z }; });
+  await B.p.evaluate((b) => { const f = ff.me; f.b.x = b.x; f.b.z = b.z + 1.8; f.b.y = b.y; f.b.vx = f.b.vz = 0; f.hp = 100; }, base);
+  await B.p.waitForTimeout(600);
+  await A.p.evaluate(() => { const f = ff.me; f.yaw = 0; ff.ctx.spells.melee(f, { dx: 0, dz: 1, n: 0, reach: 2.4 }); });
+  await B.p.waitForTimeout(500);
+  const hp = await B.p.evaluate(() => ff.me.hp), want = await B.p.evaluate(async () => Math.round((await import('/js/weapons.js')).effBlow('fire', 'khanda', 0).dmg));
+  ok(want === 7 && hp <= 100 - want + .01 && hp >= 100 - want - 1.5, `B's own client took the khanda's damage (${want}) from A's blow: hp ${hp}`);
   // drop B's connection: socket.io reconnects, the page reloads and rejoins as the same water fighter
   const oldB = await B.p.evaluate(() => ff.net.id);
   await B.p.evaluate(() => ff.net._socket.io.engine.close());

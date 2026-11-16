@@ -505,7 +505,7 @@ function hitSound(e, v) {
 function meleeFeel(e) {
   const fin = ender(e.pow - 1), w8 = w8Of(ctx.me);
   const s = hitStopFor(w8, fin, e.cn | 0);
-  if (fin) comboKick(s); else hitStop = Math.max(hitStop, s);
+  if (fin) comboKick(s); else if (w8 === 3) hitStop = Math.max(hitStop, s);      // an ordinary blow freezes the models only with a heavy weapon: a mash of light blows must not stutter (8 hits a second x 0.03 s is a quarter of the time)
   ctx.fx && ctx.fx.addShake(shakeFor(w8, fin) * .5);
 }
 // optional clips: /assets/cine/index.json (the server answers {} when there is none) names win-<el> and rage-<el>

@@ -205,3 +205,4 @@ Sol (GPT-6.1) reviewed sections 1 to 8 against the code; the findings that were 
     ship in the phase that changes the behaviour.
 11. **Noose minimum range** 1.0 m (fighters touch at 0.8 m, so a 0.6 m dead zone could never matter; no hit closer than that); the spear has none. Guard break per hit on the mace (0.20) and axe (0.30) applies only to a foe
     that is guarding (as `breakGuard` does today), not as a stun.
+12. **Hit-stop** only on finishers, and on ordinary blows only for the heavy weapons (gada, parashu): a mash of light blows at 8 hits a second would otherwise freeze the models a quarter of the time. (Found while wiring it, not in the Sol review.)

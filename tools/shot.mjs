@@ -9,7 +9,7 @@ const PORT = +process.env.PORT || 3051, OUT = process.argv[3] || process.env.SHO
 import fs from 'node:fs'; fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function run(scenario, { hash = 'dev&auto=fire&bots=fill4&skill=1&q=low', room = 'SHOT' + Math.floor(Math.random() * 1e4), width = 1280, height = 720, lobby = false } = {}) {
-  const srv = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(PORT), NO_HTTPS: '1' }, stdio: 'ignore' });
+  const srv = spawn(process.execPath, ['server.js'], { cwd: process.env.FF_ROOT || process.cwd(), env: { ...process.env, PORT: String(PORT), NO_HTTPS: '1' }, stdio: 'ignore' });
   let browser;
   try {
     for (let i = 0; i < 40; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/room`)).ok) break; } catch { /* up soon */ } await sleep(150); }
@@ -62,6 +62,12 @@ if (process.argv[1] && /[\\/]shot\.mjs$/.test(process.argv[1])) {
       await place(); await tap('KeyX'); await step(.1); await tap('KeyX'); await step(.14); await shot('kick-side'); await step(1);
       await place(); await page.keyboard.down('KeyJ'); for (let i = 0; i < 5; i++) { await step(.25); await place(); } await shot('mash-held'); await page.keyboard.up('KeyJ');
     },
+    // frames per second with six fighters fighting on High (rAF in headless Chrome on the real GPU)
+    perf: async ({ page }) => {
+      await page.waitForTimeout(6000);
+      const r = await page.evaluate(() => new Promise((res) => { let n = 0; const t0 = performance.now(), ms = []; let last = t0; const tick = (t) => { n++; ms.push(t - last); last = t; if (t - t0 < 8000) requestAnimationFrame(tick); else { ms.sort((a, b) => a - b); res({ fps: +(n / ((t - t0) / 1000)).toFixed(1), p50: +ms[ms.length >> 1].toFixed(1), p95: +ms[Math.floor(ms.length * .95)].toFixed(1), max: +ms[ms.length - 1].toFixed(1), fighters: window.ff.ctx.fighters.length }); } }; requestAnimationFrame(tick); }));
+      console.log('PERF', JSON.stringify(r));
+    },
   };
-  await run(S[name] || S.basic, name === 'lobby' ? { hash: 'dev', lobby: true } : (name === 'weapons' || name === 'kicks') ? { hash: 'dev&auto=fire&bots=1&skill=0&q=low' } : {});
+  await run(S[name] || S.basic, name === 'lobby' ? { hash: 'dev', lobby: true } : (name === 'weapons' || name === 'kicks') ? { hash: 'dev&auto=fire&bots=1&skill=0&q=low' } : name === 'perf' ? { hash: 'dev&auto=fire&bots=fill6&skill=2&q=high' } : {});
 }
