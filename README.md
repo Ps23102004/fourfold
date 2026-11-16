@@ -44,6 +44,18 @@ npm start
 
 Then open <http://localhost:3000>. Another port: `PORT=3010 npm start`.
 
+### Playing with a friend (no download for them)
+
+Your friend needs only a **desktop browser** and the link: nothing to install, no account. Chrome (and Edge, which is the same engine) is what it was tested in; Firefox and Safari have not been tried. A keyboard and mouse, or a gamepad. Phones and tablets are not supported. The first load is about 35 MB (150 files), then the browser keeps it.
+
+| Where is your friend? | What you do | What they do |
+|---|---|---|
+| Same Wi-Fi | Run the game (below). The lobby's *Invite* box shows your address. | Open `http://<your address>:3000`. For voice chat, open the `https://` address shown there (accept the browser's one-time warning). |
+| Anywhere, tonight, free | `deploy/share-now.sh` (needs `brew install cloudflared` once). It prints a `https://....trycloudflare.com` link; keep your computer awake while you play. | Open that link. Voice works. |
+| Anywhere, always on | Host it on a server: [docs/HOSTING.md](docs/HOSTING.md) has the Oracle Always Free steps (`deploy/deploy-oracle.sh <ip>`), and Fly.io. | Open your server's link. |
+
+Everyone who opens the **same link** lands in the same room (add `?room=NAME` to make a private one). The first person in is the host and picks the arena and rules; everyone else just picks a deva and weapon and fights. A room holds up to 6 fighters, people and AI together.
+
 ### Playing with more than one person
 
 The front screen is a quiet title menu over the live realm: **Play** (Match Setup, then your deva, name, robe colour and emblem), **Quick Play** (straight to your deva with the current setup), **Options** and **Controls**, all reachable with the keyboard (arrows, Enter, Esc) or a gamepad. **Match Setup** holds everything about the match and the room. The first fighter in is the host, and the host's choices apply to everyone:
@@ -76,7 +88,7 @@ Choose it in the lobby or in the pause menu (Esc). The browser asks for the micr
 
 - On the computer running the game it works at `http://localhost:3000`.
 - For friends on other computers, browsers only allow the microphone on https, so they open the **https** address the lobby shows (`https://<address>:3443`). The server makes a self-signed certificate for it, so they accept the browser's warning once. If the https address is missing there, the computer has no `openssl`; the game then works over http, with voice on the host's computer only.
-- Voice is for the same network. Friends on the internet need a tunnel (not set up).
+- Voice works over the internet on a https link (the share-now tunnel, or a hosted server); it uses public STUN servers, and players behind strict NATs may need a TURN server (not set up).
 - **B** talks when the mode is Push to talk. Players who are talking get a note mark in the list at the top left.
 
 ## How to play
@@ -108,7 +120,7 @@ Choose it in the lobby or in the pause menu (Esc). The browser asks for the micr
 | **Finisher** (a foe at 20 health or less, in reach) | G | L3 |
 | Emote wheel: hold, pick with a direction or 1 to 4 | T | Touchpad |
 | **Move list** (every move of your deva) | M | |
-| Scoreboard / menu (graphics quality is in the menu) | Tab / Esc | Options (the menu; Share is now Kick, so the pad has no scoreboard key) |
+| Scoreboard / menu (graphics quality is in the menu) | Tab / Esc | Options (the menu) / the Home (PS, Xbox) button for the scoreboard; Share is Kick |
 | Match settings (host only): arena, mode, AI fighters, AI skill | H | from the menu |
 
 Jump at a ledge and keep pushing toward it to climb onto it (walls you built included).
@@ -293,7 +305,7 @@ runs every headless suite in `tools/` (`test-*.mjs` and `hud-check.mjs`): spells
 
 ## Hosting
 
-Online play needs one always-on Node server (Socket.IO keeps every room in memory). See [docs/HOSTING.md](docs/HOSTING.md): Fly.io is recommended (about $2-4 a month, `fly.toml` included), Render's free tier works for a demo, and a Cloudflare quick tunnel lets friends play on your own Mac right now.
+Online play needs one always-on Node server (Socket.IO keeps every room in memory). See [docs/HOSTING.md](docs/HOSTING.md): the Oracle Always Free VM is free and always on (`deploy/deploy-oracle.sh`), Fly.io is the paid easy option (about $2-4 a month, `fly.toml` included), Render's free tier works for a demo, and a Cloudflare quick tunnel lets friends play on your own Mac right now.
 
 ## Credits
 

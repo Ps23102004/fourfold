@@ -91,6 +91,15 @@ try {
   const k2 = B.last('arena') && B.last('arena').keep;
   ok(k2 && k2.bots === 0 && k2.skill === 0 && k2.mode === 'auto', 'nonsense settings fall back to safe values');
 
+  // one address may hold only 24 connections: the 25th and later are turned away with "full" (a public server cannot be filled from one machine)
+  const many = []; for (let i = 0; i < 24; i++) { const c = new Client('m' + i); await c.open(); many.push(c); }
+  await sleep(200);
+  ok(many.slice(0, 20).every((c) => c.count('full') === 0) && many.slice(20).some((c) => c.count('full') > 0), 'a single address cannot hold more than 24 connections');
+  for (const c of many) c.close();
+  await sleep(300);
+  const again = new Client('again'); await again.open(); await sleep(150);
+  ok(again.count('full') === 0, 'connections are released when they close');
+  again.close();
   for (const c of [A, B, C, D]) c.close();
 } catch (e) { failed++; console.log('FAIL - exception', e && e.stack || e); }
 srv.kill();

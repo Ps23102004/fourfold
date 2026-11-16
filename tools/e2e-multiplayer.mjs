@@ -50,6 +50,11 @@ try {
   await B.p.waitForTimeout(500);
   const hp = await B.p.evaluate(() => ff.me.hp), want = await B.p.evaluate(async () => Math.round((await import('/js/weapons.js')).effBlow('fire', 'khanda', 0).dmg));
   ok(want === 7 && hp <= 100 - want + .01 && hp >= 100 - want - 1.5, `B's own client took the khanda's damage (${want}) from A's blow: hp ${hp}`);
+  // a spell: A shoots a bolt (the cast is relayed by the server and only accepted from the owner of the caster); B's page must then simulate a shot of A's
+  await B.p.evaluate((b) => { const f = ff.me; f.b.x = b.x + 5; f.b.z = b.z + 12; f.b.vx = f.b.vz = 0; }, base);      // out of the way
+  await A.p.evaluate(() => { const f = ff.me; f.yaw = 0; ff.ctx.spells.cast(f, 'primary', { ox: f.b.x, oy: f.b.y + 1.4, oz: f.b.z, dx: 0, dy: 0, dz: 1, tx: f.b.x, ty: f.b.y + 1.4, tz: f.b.z + 10, pow: 2, n: 0 }); });
+  const shotSeen = await B.p.evaluate(async (id) => { for (let i = 0; i < 40; i++) { if (ff.ctx.spells.shots.some((s) => s.owner === id || s.el === 'fire')) return true; await new Promise((r) => setTimeout(r, 15)); } return false; }, idA);
+  ok(shotSeen, "A's bolt (a spell cast) reaches B's page and is simulated there");
   // drop B's connection: socket.io reconnects, the page reloads and rejoins as the same water fighter
   const oldB = await B.p.evaluate(() => ff.net.id);
   await B.p.evaluate(() => ff.net._socket.io.engine.close());

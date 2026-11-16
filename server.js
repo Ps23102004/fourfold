@@ -75,10 +75,17 @@ function playersMap(R) {
 // at most n messages a second from one page (a fighter sends 20 states a second; a burst of casts is a few dozen events)
 const perSecond = (n) => { let t = 0, c = 0; return () => { const now = Date.now(); if (now - t >= 1000) { t = now; c = 0; } return ++c <= n; }; };
 
+// one address may hold only so many connections open (a room of six, a few tabs, a household behind one router): a public server must not let
+// a single machine fill the 500 rooms. Behind a proxy (Caddy, Cloudflare Tunnel) set TRUST_PROXY=1 so the visitor's address is the one it forwards.
+const MAX_PER_IP = Number(process.env.MAX_CONN_PER_IP) || 24, perIp = new Map();
+const ipOf = (s) => { const f = process.env.TRUST_PROXY ? String(s.handshake.headers["cf-connecting-ip"] || s.handshake.headers["x-forwarded-for"] || "").split(",")[0].trim() : ""; return f || s.handshake.address || "?"; };
 io.on("connection", (socket) => {
   const q = socket.handshake.query || {};
   const R = roomOf(roomCode(q.room));
   if (!R) { socket.emit("full"); socket.disconnect(true); return; }
+  const ip = ipOf(socket);
+  if ((perIp.get(ip) || 0) >= MAX_PER_IP) { socket.emit("full"); socket.disconnect(true); return; }
+  perIp.set(ip, (perIp.get(ip) || 0) + 1);
   const code = R.code, all = () => io.to(code), others = () => socket.to(code);
   socket.join(code); R.sockets.add(socket.id); R.emptyMark = null;
   const stateOk = perSecond(40), evOk = perSecond(120);
@@ -186,6 +193,7 @@ io.on("connection", (socket) => {
   });
 
   socket.on("disconnect", () => {
+    { const n = (perIp.get(ip) || 1) - 1; if (n > 0) perIp.set(ip, n); else perIp.delete(ip); }
     R.sockets.delete(socket.id);
     if (R.players.has(socket.id)) {
       R.players.delete(socket.id);

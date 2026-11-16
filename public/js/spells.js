@@ -310,7 +310,7 @@ export function createSpells(ctx) {
     s.r = 0.3; s.age = 0; s.life = 1; s.dmg = 0; s.kb = 0; s.g = 0; s.molten = 0; s.lit = 0; s.boosted = 0; s.splash = 0; s.sdmg = 0;
     s.mask = 0; s.dead = false; s.st = null; s.slot = ''; s.rc = 0; s.lz = 0; s.dx = 0; s.dz = 0; s.r0 = 0; s.rmax = 0; s.grow = 0;
     s.h = 0; s.vis = 0; s.vsBuild = 1; s.x0 = s.y0 = s.z0 = 0; s.wait = 0; s.tx = s.ty = s.tz = 0; s.cone = 0; s.ky = 0; s.jd = 0; s.jr = 0; s.wz = 0; s.i = 0;
-    s.tgt = ''; s.sx = s.sy = s.sz = 0; s.turn = 0; s.pm = null;
+    s.tgt = ''; s.sx = s.sy = s.sz = 0; s.turn = 0; s.pm = null; s.bw = 0;
     return s;
   }
   function newZone() {
@@ -1023,6 +1023,7 @@ export function createSpells(ctx) {
       if (e.gx !== undefined && (!MELEE[e.k].shock || !okPos(e.gx, e.gy, e.gz) || !num(e.gt, 0.05, 2) || Math.hypot(e.gx - e.x, e.gz - e.z) > 4.5 || e.gy > e.y + 1)) return false;      // the Meteor's shock: under the foe, in reach
       return okPos(e.x, e.y, e.z) && num(e.dx, -1.01, 1.01) && num(e.dz, -1.01, 1.01) && Math.abs(Math.hypot(e.dx, e.dz) - 1) < 0.1 && num(e.reach, 0.5, 4);
     }
+    if (!ownerOk(e.f, e.from)) return false;      // a spell is cast for its own caster only (or by the host, for a bot): nobody fires a shot in someone else's name
     if (!(e.k === 0 || e.k === 1 || e.k === 2)) return false;
     if (typeof e.s !== 'string' || (SLOTS.indexOf(e.s) < 0 && CAST_KEYS.indexOf(e.s) < 0)) return false;
     if (!okPos(e.x, e.y, e.z) || !okPos(e.ox, e.oy, e.oz) || !okPos(e.tx, e.ty, e.tz)) return false;
@@ -1097,7 +1098,7 @@ export function createSpells(ctx) {
       case 'primary': {
         const cr = byId(e.f), bw = cr ? bowOf(el, validWeapon(el, cr.weapon)) : null, sp = A.speed * (bw ? bw.speed : 1), dm = (e.k === 2 ? A.dmg3 : A.dmg) * (bw ? bw.dmg : 1);      // the bow-wielder's arrows (weapons.js)
         s = mkShot(id, el, A.kind, ow, tm, 1, e.ox, e.oy, e.oz, e.dx * sp, e.dy * sp, e.dz * sp, A.r, A.life, bw ? Math.round(dm * 10) / 10 : dm, A.kb);
-        if (s) { s.st = A.status; s.slot = 'primary'; if (A.jump && e.k === 2) { s.jd = A.jump; s.jr = A.jumpR; } }
+        if (s) { s.st = A.status; s.slot = 'primary'; if (bw) s.bw = 1; if (A.jump && e.k === 2) { s.jd = A.jump; s.jr = A.jumpR; } }
         break;
       }
       case 'heavy': {

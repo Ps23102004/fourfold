@@ -42,7 +42,7 @@ export function pollPad() {
   pad.l2 = trig(g.buttons[6]); pad.r2 = trig(g.buttons[7]);
   for (let i = 0; i < 18; i++) {
     const down = !!(g.buttons[i] && g.buttons[i].pressed); pad.b[i] = down;
-    if (down && !padPrev[i]) { if (i === 9) pressed.Escape = true; if (i === 0) pressed.PadCross = true; }
+    if (down && !padPrev[i]) { if (i === 9) pressed.Escape = true; if (i === 16) pressed.Tab = true; if (i === 0) pressed.PadCross = true; }
     padPrev[i] = down;
   }
 }

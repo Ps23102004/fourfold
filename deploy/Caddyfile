@@ -1,0 +1,6 @@
+# Caddy: real https (a free certificate, renewed by itself) in front of the game. {$DOMAIN} is a name that points at this machine:
+# your own, or <ip with dashes>.sslip.io (deploy-oracle.sh makes that one), which needs no domain purchase.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy game:3000
+}

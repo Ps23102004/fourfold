@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { bolt, branch, chain } from './lightning.js';
 import { createMount } from './mounts.js';
 import { EL as GAME_EL } from './elements.js';
-import { WEAPONS } from './weapons.js';
+import { WEAPONS, isFinisher } from './weapons.js';
 
 const TAU = Math.PI * 2;
 const TK = 14;                       // trail points per record
@@ -1380,7 +1380,7 @@ export function createVfx(scene, ctx) {
     cat: 0, key: null, el: '', kind: '', what: '', pow: 1, seen: 0, fade: 0, fadeDur: 0.25, age: 0, life: 0, born: 0,
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, dx: 0, dy: 0, dz: 1, r: 0.25, h: 0, w: 1, d: 1, x1: 0, z1: 0, seg: false,
     hp: 1, maxHp: 1, rise: 1, wait: 0, sx: NaN, sy: NaN, sz: NaN, dl: 0, w0: 0, owner: '', burst: false, ox: 0, oy: 0, oz: 0, gy: 0, yaw0: 0, seed: 0, acc: 0, acc2: 0, acc3: 0,
-    molten: false, lit: false, broke: false, melted: false, isNew: true, axx: 0, axy: 1, axz: 0, spin: 0, tgt: '', i: -1, af: null, fl: 0, fli: 0, jd: 0,
+    molten: false, lit: false, broke: false, melted: false, isNew: true, axx: 0, axy: 1, axz: 0, spin: 0, tgt: '', i: -1, bw: 0, af: null, fl: 0, fli: 0, jd: 0,
     tr: new Float32Array(TK * 4), tn: 0, th: 0, tl: 0.2, tw: 0.3, tc: WHITE, ta: 0.5, tadd: 1,
   });
   const pool = []; for (let i = 0; i < 160; i++) pool.push(newRec());
@@ -1636,7 +1636,7 @@ export function createVfx(scene, ctx) {
       R.r = clamp(num(e.r, cat === 2 ? 3 : 0.25), 0.05, 40);
       R.h = clamp(num(e.h, 0), 0, 60);
       R.age = clamp(num(e.age, tm - R.born), 0, 1e5); R.life = clamp(num(e.life, 0), 0, 1e5);
-      R.tgt = str(e.tgt); R.i = Number.isFinite(e.i) ? e.i : -1; R.jd = num(e.jd, 0); R.af = e.af && typeof e.af === 'object' && e.af.b && Number.isFinite(e.af.b.x + e.af.b.y + e.af.b.z) ? e.af : null;
+      R.tgt = str(e.tgt); R.i = Number.isFinite(e.i) ? e.i : -1; R.bw = e.bw === 1 ? 1 : 0; R.jd = num(e.jd, 0); R.af = e.af && typeof e.af === 'object' && e.af.b && Number.isFinite(e.af.b.x + e.af.b.y + e.af.b.z) ? e.af : null;
       R.sx = num(e.sx, NaN); R.sy = num(e.sy, NaN); R.sz = num(e.sz, NaN); R.dl = num(e.dl, 0);      // round 4: the wrath's source in the arena, its strike delay
       R.molten = !!e.molten; R.lit = !!e.lit; R.wait = clamp(num(e.wait, num(e.hover, 0)), 0, 10); R.owner = str(e.owner);
       if (cat === 1) {
@@ -1666,6 +1666,7 @@ export function createVfx(scene, ctx) {
     if (kind === 'vajra') return drawVajra(R, k, dt);
     if (kind === 'danda') return drawDanda(R, k, dt);
     if (kind === 'arrow') return drawArrow(R, k, dt);
+    if (R.bw) return drawBowArrow(R, k, dt);
     if (kind === 'noose') return drawNoose(R, k, dt);
     if (el === 'storm' && kind !== 'tornado' && kind !== 'whip') return drawSparkBolt(R, k, dt);
     if (el === 'shade' && kind !== 'tornado' && kind !== 'whip') return drawForceBolt(R, k, dt);
@@ -2192,7 +2193,7 @@ export function createVfx(scene, ctx) {
         return;
       }
       case 'hit': {
-        if (kind === 'melee' || str(ev.what) === 'melee') { const n = Number.isFinite(ev.n) ? ev.n : Math.round(num(ev.pow, 1)) - 1; meleeHit(el, x, y, z, nx, ny, nz, n === 3 || n === 6 || n === 7 || n === 8 || n === 9 || n === 11 || n === 14 || n === 15 || n === 19, weightOf(ev.by)); if (n >= 7) comboHit(el, n, x, y, z, nx, nz); return; }
+        if (kind === 'melee' || str(ev.what) === 'melee') { const n = Number.isFinite(ev.n) ? ev.n : Math.round(num(ev.pow, 1)) - 1; meleeHit(el, x, y, z, nx, ny, nz, n === 3 || n === 6 || n === 7 || n === 8 || n === 9 || n === 11 || n === 14 || n === 15 || n === 19, weightOf(ev.by)); if (n >= 7) comboHit(el, n, x, y, z, nx, nz); if (isFinisher(n)) { const w = weaponOfFighter(ev.by); if (w && w.type !== 'relic' && w.type !== 'staff') weaponEnder(w, el, x, y, z, nx, nz); } return; }
         burst(el, x, y, z, 22 + 10 * pw, 6 + 2 * pw, nx, ny, nz, 0.6, 1.2 + 0.2 * pw);
         flash(x, y, z, 0.4, 1.5 + 0.5 * pw, 0.18, C, 1, 0);
         flash(x, y, z, 0.2, 1.2 + 0.4 * pw, 0.12, WHITE, 1, 3);
@@ -2895,6 +2896,29 @@ export function createVfx(scene, ctx) {
     for (let i = 0; i < F.length; i++) if (F[i] && F[i].id === id) { const w = WEAPONS[F[i].weapon]; return w ? (w.w8 === 3 ? 1.3 : w.w8 === 1 ? 0.9 : 1) : 1; }
     return 1;
   }
+  const weaponOfFighter = (id) => { const F = ctx.fighters; if (!F || typeof id !== 'string') return null; for (let i = 0; i < F.length; i++) if (F[i] && F[i].id === id) return WEAPONS[F[i].weapon] || null; return null; };
+  // the weapon's own flourish on a finishing blow (the 4th chain blow, the Signature, the Axe Kick): each type leaves its mark where the foe is hit.
+  // The numbers (stun, down, root, the full circle) are weapons.js's; this is only what the eye sees.
+  function weaponEnder(w, el, x, y, z, nx, nz) {
+    const C = elc(el), gy = ground(x, y, z);
+    switch (w.type) {
+      case 'discus': decal(D_RING, x, gy, z, 0, 1, 0, 3.2, 0.7, C); txAdd(X_GUSTRING, x, y - 0.5, z, 2.6, 1, 0.5); sparks(x, y, z, 22, 9, C, 0.4); break;      // the finisher cuts all round
+      case 'mace': case 'axe': {                                                     // a heavy blow lands on the ground: cracks, dust and rubble
+        decal(D_CRACK, x, gy, z, 0, 1, 0, 1.8, 3, C); smoke(x, gy + 0.2, z, 4, 0.5, DUSTC, 0.5, 0.9, 0.9, 0.5); flash(x, y, z, 0.3, 2.2, 0.2, WHITE, 0.6, 1);
+        for (let i = 0; i < 6; i++) debris(false, x, y, z, nx * 3 + rnd(-3, 3), rnd(2, 6), nz * 3 + rnd(-3, 3), rnd(0.05, 0.12), gy);
+        shakeAt(x, y, z, 0.18); break;
+      }
+      case 'trident': case 'spear':                                                  // the point drives through: a lance of light behind the foe
+        arcAdd(A_STRIKE, x - nx * 0.4, y, z - nz * 0.4, x + nx * 1.6, y, z + nz * 1.6, 0.22, 0.06, C, WHITE, 1); flash(x, y, z, 0.2, 1.6, 0.14, WHITE, 0.8, 3); sparks(x, y, z, 12, 7, C, 0.3); break;
+      case 'noose': decal(D_ROOT, x, gy, z, 0, 1, 0, 1.4, 1.2, ROPE); wisps(x, y - 0.3, z, 4, 0.4, MIST, 0.5, 0.6, 0.7, 0.4); break;      // the rope snares him
+      case 'sword': case 'sabre': {                                                  // a cross cut
+        const px = -nz, pz = nx; arcAdd(A_STRIKE, x + px * 0.8 + nx * 0.2, y + 0.7, z + pz * 0.8 + nz * 0.2, x - px * 0.8 - nx * 0.2, y - 0.7, z - pz * 0.8 - nz * 0.2, 0.18, 0.05, C, WHITE, 1);
+        arcAdd(A_STRIKE, x - px * 0.8 + nx * 0.2, y + 0.7, z - pz * 0.8 + nz * 0.2, x + px * 0.8 - nx * 0.2, y - 0.7, z + pz * 0.8 - nz * 0.2, 0.18, 0.05, C, WHITE, 1); break;
+      }
+      case 'bow': sparks(x, y, z, 14, 8, C, 0.35); flash(x, y, z, 0.2, 1.4, 0.12, WHITE, 0.7, 3); break;      // the bow-bash cracks
+      default: break;
+    }
+  }
   const weaponHeld = (f) => !!(f.weapon && f.model && typeof f.model.weaponMesh === 'function' && f.model.weaponMesh());
   // which hand (0, 1) or foot (2, 3) strikes in a melee act, -1 when the act is not a blow
   function meleeLimb(a) {
@@ -2923,8 +2947,9 @@ export function createVfx(scene, ctx) {
       else if (el === 'storm') { if (brnd(0, 1, S.seed + 4) < 0.5) zap(_a.x, _a.y, _a.z, _a.x + brnd(-0.5, 0.5, S.seed + 1), _a.y + brnd(-0.5, 0.3, S.seed + 2), _a.z + brnd(-0.5, 0.5, S.seed + 3), S.seed + bph, 0.03, STORM, 0.8, 0, 9); lightCand(_a.x, _a.y, _a.z, STORM, 5, 1); }
       else if (el === 'shade') { if (Math.random() < 0.4) wisps(_a.x, _a.y, _a.z, 1, 0.1, DARKV, 0.45, 0.3, 0.4, 0); lightCand(_a.x, _a.y, _a.z, SHADEL, 4, 1); }
     }
-    if (S.mt.tn > 0 && tm - S.mt.tr[S.mt.th * 4 + 3] < 0.2) {
-      rib.strip(S.mt.tr, S.mt.tn, S.mt.th, on, _a.x, _a.y, _a.z, tm, staff ? 0.26 : 0.2, staff ? 0.55 : kick ? 0.42 : 0.3, TC[0], TC[1], TC[2], ta, add, camx, camy, camz);
+    const wt = L === 4 && f.weapon && WEAPONS[f.weapon] ? WEAPONS[f.weapon].trail : null, tlife = wt ? 0.1 + wt.len * 0.09 : staff ? 0.26 : 0.2, twid = wt ? 0.1 + wt.w * 2.2 : staff ? 0.55 : kick ? 0.42 : 0.3;      // a weapon's own trail: its width and length (weapons.js)
+    if (S.mt.tn > 0 && tm - S.mt.tr[S.mt.th * 4 + 3] < tlife) {
+      rib.strip(S.mt.tr, S.mt.tn, S.mt.th, on, _a.x, _a.y, _a.z, tm, tlife, twid, TC[0], TC[1], TC[2], ta, add, camx, camy, camz);
       if (staff) rib.strip(S.mt.tr, S.mt.tn, S.mt.th, on, _a.x, _a.y, _a.z, tm, 0.18, 0.16, CRIMSON[0], CRIMSON[1], CRIMSON[2], 0.7, 1, camx, camy, camz);
     }
     if (S.mt2.tn > 0 && tm - S.mt2.tr[S.mt2.th * 4 + 3] < 0.2) rib.strip(S.mt2.tr, S.mt2.tn, S.mt2.th, on, _b.x, _b.y, _b.z, tm, 0.2, 0.3, TC[0], TC[1], TC[2], ta, add, camx, camy, camz);
@@ -3314,6 +3339,16 @@ export function createVfx(scene, ctx) {
     const n = rate(R, 0, 30, dt); P.wind.style(0, 2, 0.02, 0, 1, 0);
     for (let i = 0; i < n; i++) { const c2 = RAINBOW[(Math.random() * 6) | 0]; P.wind.emit(R.x, R.y, R.z, rnd(-0.6, 0.6), rnd(-0.6, 0.6), rnd(-0.6, 0.6), rnd(0.2, 0.4), 0.035, 0.01, c2[0], c2[1], c2[2], 0.9); }
     lightCand(R.x, R.y, R.z, C, 5, 1);
+  }
+  // a bow-wielder's arrow (weapons.js): a bright shaft with a head glow in the deva's colour and a short fletching streak behind it
+  function drawBowArrow(R, k, dt) {
+    const C = R.el === 'storm' ? RAINBOW[((R.seed * 0.6) | 0) % 6] : elc(R.el), alive = R.fade === 0;
+    glow.push(R.x, R.y, R.z, R.vx, R.vy, R.vz, 0.04, 0.03, 0, 1, 0.93, 0.72, 0.95 * k, 0.99);
+    glow.push(R.x, R.y, R.z, R.vx, R.vy, R.vz, 0.11, 0.012, 0, C[0], C[1], C[2], 0.75 * k, 0.99);
+    glow.push(R.x, R.y, R.z, 0, 0, 0, 0.16, 0, 0, C[0], C[1], C[2], 0.55 * k, 0.99);
+    shotTrail(R, 0.2, 0.06, C, 0.55, 1);
+    rib.strip(R.tr, R.tn, R.th, alive, R.x, R.y, R.z, tm, 0.2, 0.08, C[0], C[1], C[2], 0.55, 1, camx, camy, camz);
+    if (alive) lightCand(R.x, R.y, R.z, C, 3, 1);
   }
   // Pasha: a rope of light from Yama's hand to the flying noose
   function drawNoose(R, k, dt) {

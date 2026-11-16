@@ -4,11 +4,32 @@ FOURFOLD is a single-process Node.js application requiring an always-on instance
 
 | Option | Cost | Always on? | Best for |
 | :--- | :--- | :--- | :--- |
+| Oracle Always Free | Free | Yes | Free always-on play (see below) |
 | Fly.io | ~$2.19–$3.69/mo + egress | Yes | Production play |
 | Render | Free tier / Paid | No (spins down) | Demo only |
 | Railway | $5/mo + usage | Yes | Simple deploys |
 | Koyeb | Free (512 MB, 0.1 vCPU) | Limits apply | Hobby testing |
 | Cloudflare Tunnel | Free | No (local machine) | Immediate testing |
+
+## Oracle Cloud Always Free (free, always on)
+You already have the groundwork: an SSH key (`~/.ssh/oracle_free`) and a boot script (`06 - AI Setup/Oracle Free Server/` in the vault). The game needs very little: one small VM is plenty. GitHub Pages and similar static hosts cannot run it, because the game needs a live server (Socket.IO), so a VM like this is the right kind of host.
+
+1. **Make the VM** (once). Sign up at signup.cloud.oracle.com, then Compute > Instances > Create: Canonical **Ubuntu 24.04**, shape **VM.Standard.A1.Flex** (2 OCPU, 12 GB is more than enough; if A1 is "out of capacity", the free `VM.Standard.E2.1.Micro` also runs this game), paste `~/.ssh/oracle_free.pub` as the SSH key, boot script optional. Note its **public IP**.
+2. **Open the cloud firewall** (once, the step everyone forgets). Networking > Virtual cloud networks > your VCN > Security Lists > Default > Add Ingress Rules: source `0.0.0.0/0`, TCP, destination ports **80** and **443** (two rules, or `80,443`). Without this nothing reaches the VM.
+3. **Deploy** from your Mac, in the game folder:
+   ```bash
+   deploy/deploy-oracle.sh <the public IP>
+   ```
+   It copies the game, opens the VM's own firewall (Oracle has two), installs Docker if missing, starts the game behind Caddy and waits until it answers. It prints the link, `https://<ip-with-dashes>.sslip.io` (a free name that points at your IP, so you need no domain; a real https certificate comes automatically). Send that link to your friend.
+4. **Your own domain** (optional): point an A record at the IP and run `deploy/deploy-oracle.sh <ip> play.yourname.com`.
+5. **Update** after changes: run the same command again. **Look at it**: `ssh -i ~/.ssh/oracle_free ubuntu@<ip> 'sudo docker compose -f fourfold/deploy/docker-compose.prod.yml logs --tail 50'`.
+
+What the deployment sets: the game runs with `NO_HTTPS=1` (Caddy provides https), `TRUST_PROXY=1` (so the cap of 24 connections per visitor address sees the real visitor), one container only (rooms live in memory). Oracle's free outbound traffic (10 TB a month) is far more than a six-player room uses. An idle free VM can be reclaimed if its CPU stays near zero for a week: a game that gets played is fine; keep an eye on the account email.
+
+Not tested here: the deploy scripts were checked for syntax and the Docker + Caddy stack was run and played through locally (https and a websocket join through Caddy), but no real Oracle account was used, so step 1 and 2 are yours.
+
+## Play from your own Mac right now (Cloudflare tunnel)
+`deploy/share-now.sh` starts the game and a free tunnel in one go and prints the `https://....trycloudflare.com` link; install once with `brew install cloudflared`. The game runs on your Mac: it stops when the script stops or the Mac sleeps (the script holds it awake). The link is new each time.
 
 ## Fly.io
 This is the recommended option for reliable multiplayer sessions. The repository has a ready `fly.toml` (one always-on machine, port 3000, `NO_HTTPS=1`, health check on `/healthz`).

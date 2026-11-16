@@ -46,7 +46,7 @@ function mkF(id, num, el, team, x, z, local = true) {
 function inst({ host = true, id = 'me', bus = null, mode = 'ffa' } = {}) {
   const sent = [], log = [];
   const net = { id, isHost: () => host, count: () => 2, now: () => clock.t,
-    ev(t, d = {}) { const m = JSON.parse(JSON.stringify({ ...d, t, from: id })); sent.push(m); if (bus) bus.post(id, m); } };
+    ev(t, d = {}) { const m = JSON.parse(JSON.stringify({ ...d, t, from: typeof d.f === 'string' && t === 'cast' && typeof d.s === 'string' ? d.f : id })); sent.push(m); if (bus) bus.post(id, m); } };
   const ctx = { net, now: () => clock.t, arena: makeWorld(), fighters: [], match: { state: { mode } }, fx: fakeFx, sfx: { play() {} } };
   const sp = createSpells(ctx); ctx.spells = sp;
   const I = { ctx, sp, net, sent, log, base: ctx.arena.colliders.length };
@@ -1979,6 +1979,27 @@ function withD(I, list) { const D = fakeD(list); I.ctx.arena.destruct = D; I.ctx
   const { I, C, V } = wrathRig('wind', { vz: 6 }); const D = withD(I, []);
   wcast(I, C, V, { sx: 0, sy: 0, sz: 0 }); step([I], 60);
   check('a twister throws loose debris (D.impulse)', D.imp > 0);
+}
+
+{
+  // a spell cast is accepted only from the client that owns its caster (or from the host, for a bot): nobody fires in another's name
+  const I = inst(), C = mkF('C', 0, 'fire', 0, 0, 0); I.ctx.fighters.push(C);
+  castAt(I, C, 'primary', 0, 1.4, 10);
+  const m = I.sent.find((q) => q.t === 'cast' && q.s === 'primary');
+  const R = inst({ host: false, id: 'r' }); R.ctx.fighters.push(mkF('C', 0, 'fire', 0, 0, 0, false));
+  R.sp.onNet({ ...JSON.parse(JSON.stringify(m)), from: 'evil' });
+  check('a spell cast relayed from a client that does not own the caster is ignored', m.from === 'C' && R.sp.shots.length === 0);
+  R.sp.onNet({ ...JSON.parse(JSON.stringify(m)), id: m.id + 1, from: 'C' });
+  check('  the same cast from its owner is accepted', R.sp.shots.length === 1);
+  // a bot's cast comes from the host (the bot runs there), never from another client
+  const Hh = inst(), bf = mkF('bot0', 1, 'fire', 1, 0, 0); bf.bot = true; Hh.ctx.fighters.push(bf);
+  castAt(Hh, bf, 'primary', 0, 1.4, 10);
+  const bm = Hh.sent.find((q) => q.t === 'cast' && q.s === 'primary');
+  const Rb = inst({ host: false, id: 'r' }); Rb.net.hostId = 'h'; const hostId = 'h'; Rb.ctx.fighters.push(mkF('bot0', 1, 'fire', 1, 0, 0, false));
+  Rb.sp.onNet({ ...JSON.parse(JSON.stringify(bm)), from: 'evil' });
+  const forgedBot = Rb.sp.shots.length;
+  Rb.sp.onNet({ ...JSON.parse(JSON.stringify(bm)), id: bm.id + 1, from: hostId });
+  check("a bot's spell is accepted from the host only", forgedBot === 0 && Rb.sp.shots.length === 1, `host=${hostId} forged=${forgedBot} after=${Rb.sp.shots.length}`);
 }
 
 console.log(`\n${passes} passed, ${fails} failed`);

@@ -77,7 +77,7 @@ Each deva keeps today's ender with the signature weapon. With another weapon the
 (two spins), as `weapons.js SIG`. Resulting finisher damage per press stays within +/- 8% of 16 per second of time spent.
 
 ## 2. Kicks
-New input `kick` (`inp.kick`): key **X**, mouse back button, gamepad **Share** (the scoreboard stays on Tab). A kick uses the foot,
+New input `kick` (`inp.kick`): key **X**, mouse back button, gamepad **Share** (the scoreboard stays on Tab, and on the pad moves to the Home button). A kick uses the foot,
 never the weapon, so a deva can mix them; it costs 0 focus, and has its own tiny cooldown (the blow's recovery).
 
 | k | move | token | when | dmg | kb / ky | windup / recover | reach | notes |
@@ -226,10 +226,19 @@ kicks; effects, bots, move list; review fixes; Qwen helpers. Run `git log --onel
   weapon sits between 33% and 63% (lowest: Indra's bow 33%, highest: Vayu's chakra 63%; the unarmed baseline between 42% and 67%). Bots do not play archers well, so the bow numbers say little about people.
 - **Bot levels untouched.** `tools/test-bots.mjs` (unarmed sim) gives the stand-in person Easy 75.0%, Normal 45.8%, Hard 28.5%, Master 4.2%: the same numbers as before this round.
 
+### Round 8b: the follow-up pass
+- **Shapes.** The first weapon bodies were too thin and read dark (full-metal materials have nothing to reflect without an environment map). Now: half-metal bright steel, gold and iron, thicker shafts and heads (spear leaf, trident prongs, khanda and shamsher blades, mace head, bearded axe with a back spike, chakra rim, bow limbs), and the Pasha rebuilt as a rope coiled on the handle running out to a knotted noose loop. `node tools/shot.mjs gallery` renders every body alone from three views; `hold` and `weapons` show them in the game.
+- **Carry.** From the over-the-shoulder camera a weapon pointing forward is hidden behind the body. The idle carry now leans out to the right and mostly up, so the head of every weapon shows beside the shoulder.
+- **Trails.** The swing trail takes its width and length from each weapon's `trail` record (the heavy axe leaves a broad short smear, the noose a long thin one).
+- **Arrows.** A bow-wielder's Strike at range now draws an arrow (a bright shaft, a head glow in the deva's colour, a short streak; Indra's are rainbow-coloured). The shot is the deva's bolt with the bow's numbers; `bw` marks it for the drawing only.
+- **Finisher flourishes.** On a finishing blow (`isFinisher`) the weapon leaves its own mark where the foe is hit: the discus a full ring, mace and axe a ground crack with dust and rubble, spear and trident a lance of light through the foe, the noose a rope snare, sword and sabre a cross cut, the bow a bash crack. It is the eye's part only: the numbers (stun, down, root, circle) were already the weapon's.
+- **Owner check.** `validCast` now refuses any spell cast that is not relayed from the client that owns its caster (or from the host, for a bot): `tools/test-spells.mjs` stamps its relayed casts with the caster's id (what the real relay does) and has a new check that a forged cast is ignored and the owner's is accepted (362 checks).
+- **Pad.** Share stays Kick; the scoreboard is now on the Home (PS / Xbox) button.
+- **Server.** One address may hold 24 connections (`MAX_CONN_PER_IP`; behind a proxy set `TRUST_PROXY=1`), so a public server cannot be filled from one machine (`tools/test-server.mjs`).
+- **Hosting.** `deploy/` holds a Caddy + Docker stack, `deploy-oracle.sh` (Oracle Always Free), `share-now.sh` (free Cloudflare tunnel); the steps are in `docs/HOSTING.md`.
+
 ### Not done, or done only in part
-- The weapons' own **Signature enders** (a different act and trail per weapon) are not built: a weapon changes the ender's numbers (damage, push, arc, stun, root) but the act is the deva's.
-- Trails use the staff style for every weapon (one width and length); `weapons.js` carries `trail` data that nothing reads yet. The bow's arrows are the deva's bolts (no arrow mesh in flight).
-- **Direction variants** of Strike (a forward or backward press giving another blow) were not built; the kick tokens are the variants.
-- `validCast` ties every cast to its caster's element, and melee casts to their owner; the other casts' owner check broke `test-spells.mjs`'s relay harness and was left as it was.
+- The weapons' own **Signature enders** have the flourish above but not their own *pose* (the arm and body still do the deva's Signature act); the numbers are the weapon's.
+- **Direction variants** of Strike (a forward or backward press giving another blow) are not built; the kick tokens are the variants.
 - Kailash: a hurt bot cannot reliably reach a lotus across the ring's gap (the 1.5 m walk map and the edge back-off); it is reported, not asserted, in `tools/test-bot-lotus.mjs`.
-- Untested: a real gamepad (Share as Kick, no pad scoreboard key now), the mouse back button in a real browser, and online play over the internet (only two pages on one machine).
+- Untested: a real gamepad (Share as Kick, Home as scoreboard), the mouse back button in a real browser, Firefox and Safari, a real Oracle account (the deploy scripts are syntax-checked and the Docker + Caddy stack was run and joined over wss locally), and the Cloudflare tunnel script (not run: starting a public tunnel needs the owner's go-ahead).

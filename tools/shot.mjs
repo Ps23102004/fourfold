@@ -49,6 +49,55 @@ if (process.argv[1] && /[\\/]shot\.mjs$/.test(process.argv[1])) {
         await page.keyboard.down('KeyJ'); await step(.14); await shot(`w-${el}-${w}-swing`); await page.keyboard.up('KeyJ'); await step(.8);
       }
     },
+    // each weapon body alone on a plain ground, three views (front, side, 3/4), to judge the shapes
+    gallery: async ({ page, shot }) => {
+      for (const view of [0, 1, 2]) {
+      await page.evaluate(async (v) => {
+        const THREE = await import('three'), { buildWeapon, WEAPON_BODIES } = await import('/js/weapons-mesh.js');
+        document.body.innerHTML = ''; document.body.style.margin = 0; document.body.style.background = '#2a2530';
+        const W = 1280, H = 720, cv = document.createElement('canvas'); cv.width = W; cv.height = H; document.body.appendChild(cv);
+        const r = new THREE.WebGLRenderer({ canvas: cv, antialias: true }); r.setSize(W, H, false); r.setClearColor(0x2a2530);
+        const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight(0xffffff, 0x555566, 1.6)); const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(2, 4, 3); sc.add(dl);
+        const cols = 3, rows = Math.ceil(WEAPON_BODIES.length / cols), cw = W / cols, ch = H / rows; r.setScissorTest(true);
+        WEAPON_BODIES.forEach((id, i) => {
+          const b = buildWeapon(THREE, id, 0xffb040), g = b.group; sc.add(g); const x = (i % cols) * cw, y = H - (Math.floor(i / cols) + 1) * ch;
+          r.setViewport(x, y, cw, ch); r.setScissor(x, y, cw, ch);
+          const cam = new THREE.PerspectiveCamera(30, cw / ch, .1, 40), L = b.len, d = L * 2.7, az = [0, Math.PI / 2, Math.PI / 4][v], el = [.05, .05, .35][v];
+          cam.position.set(Math.sin(az) * d * Math.cos(el), L * .42 + Math.sin(el) * d, Math.cos(az) * d * Math.cos(el)); cam.lookAt(0, L * .42, 0);
+          r.render(sc, cam); sc.remove(g);
+        });
+      }, view);
+      await shot('gallery' + view);
+      }
+    },
+    // every weapon held, seen from the front-left (the weapon is on the camera's side): idle and mid-swing against a still bot
+    hold: async ({ page, shot, step, sleep }) => {
+      const YAW = +process.env.HOLD_YAW || 0;
+      await page.evaluate(() => { const b = window.ff.bots[0]; b.brain.update = () => {}; });
+      const kits = await page.evaluate(async () => (await import('/js/weapons.js')).KIT), seen = new Set();
+      for (const el of Object.keys(kits)) for (const w of kits[el]) {
+        if (seen.has(el + w)) continue; seen.add(el + w);
+        await page.evaluate(([el, w]) => window.ff.setEl(el, w), [el, w]);
+        await page.evaluate((yaw) => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; f.respawn(ff.arena.spawns[0]); b.b.x = f.b.x + Math.sin(f.yaw) * 6; b.b.z = f.b.z + Math.cos(f.yaw) * 6; ff.camSet(f.yaw + yaw, -.1, 3.4); }, YAW);
+        await step(.6); await shot(`h-${el}-${w}-idle`);
+        await page.evaluate((yaw) => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; b.b.x = f.b.x + Math.sin(f.yaw) * 2; b.b.z = f.b.z + Math.cos(f.yaw) * 2; b.b.y = f.b.y; b.hp = 100; ff.camSet(f.yaw + yaw, -.1, 4.2); }, YAW);
+        await page.keyboard.down('KeyJ'); await step(.2); await shot(`h-${el}-${w}-swing`); await page.keyboard.up('KeyJ'); await step(.8);
+      }
+    },
+    // the bow's arrows in flight and a heavy weapon's finisher flourish
+    fx: async ({ page, shot, step }) => {
+      await page.evaluate(() => { const b = window.ff.bots[0]; b.brain.update = () => {}; });
+      const place = (d, yaw) => page.evaluate(([d, yaw]) => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; f.respawn(ff.arena.spawns[0]); b.b.x = f.b.x + Math.sin(f.yaw) * d; b.b.z = f.b.z + Math.cos(f.yaw) * d; b.b.y = f.b.y; b.hp = 100; ff.camSet(f.yaw + Math.PI, -.1, 3.2); }, [d, yaw]);
+      for (const [el, w] of [['storm', 'dhanush'], ['fire', 'dhanush'], ['wind', 'dhanush']]) {
+        await page.evaluate(([el, w]) => window.ff.setEl(el, w), [el, w]); await place(9, 0); await step(.5);
+        await page.keyboard.down('KeyJ'); await step(.1); await page.keyboard.up('KeyJ'); await step(.22); await shot(`fx-arrow-${el}`); await step(.8);
+      }
+      for (const [el, w] of [['earth', 'gada'], ['earth', 'parashu'], ['wind', 'chakra'], ['fire', 'khanda'], ['water', 'trishul'], ['water', 'pasha']]) {
+        await page.evaluate(([el, w]) => window.ff.setEl(el, w), [el, w]); await place(1.8, 0); await step(.5);
+        for (let i = 0; i < 4; i++) { await page.keyboard.down('KeyJ'); await step(.08); await page.keyboard.up('KeyJ'); await step(.34); if (i === 3) break; }
+        await step(.05); await shot(`fx-ender-${el}-${w}`); await step(.9);
+      }
+    },
     // the kicks and a combo: a still bot 2 m ahead; frames at the contact of each blow
     kicks: async ({ page, shot, step }) => {
       await page.evaluate(() => { window.ff.bots[0].brain.update = () => {}; const ff = window.ff, f = ff.me; f.respawn(ff.arena.spawns[0]); ff.camSet(f.yaw + Math.PI + .6, -.1, 3.4); });
@@ -69,5 +118,5 @@ if (process.argv[1] && /[\\/]shot\.mjs$/.test(process.argv[1])) {
       console.log('PERF', JSON.stringify(r));
     },
   };
-  await run(S[name] || S.basic, name === 'lobby' ? { hash: 'dev', lobby: true } : (name === 'weapons' || name === 'kicks') ? { hash: 'dev&auto=fire&bots=1&skill=0&q=low' } : name === 'perf' ? { hash: 'dev&auto=fire&bots=fill6&skill=2&q=high' } : {});
+  await run(S[name] || S.basic, name === 'lobby' ? { hash: 'dev', lobby: true } : (name === 'weapons' || name === 'kicks' || name === 'gallery' || name === 'hold' || name === 'fx') ? { hash: 'dev&auto=fire&bots=1&skill=0&q=low' } : name === 'perf' ? { hash: 'dev&auto=fire&bots=fill6&skill=2&q=high' } : {});
 }
