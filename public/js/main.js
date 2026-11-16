@@ -415,7 +415,7 @@ if (rejoining) {      // back from an arena change: the same name, deva, colour 
   net.join({ name: rejoin.name, el: choice.el, color: typeof rejoin.color === 'string' ? rejoin.color : EL[choice.el].color, weapon: validWeapon(choice.el, rejoin.weapon) || defaultWeapon(choice.el) });
 } else showLobby();
 setPreview(choice.el, null);
-if (DEV && hv('auto') && !rejoining) setTimeout(() => net.join({ name: 'Dev', el: hv('auto'), color: EL[hv('auto')] ? EL[hv('auto')].color : '#ffffff' }), 400);
+if (DEV && hv('auto') && !rejoining) setTimeout(() => net.join({ name: 'Dev', el: hv('auto'), color: EL[hv('auto')] ? EL[hv('auto')].color : '#ffffff', weapon: hv('weapon') || undefined }), 400);
 if (hud.menu) { hud.menu.onVolume = (v) => sfx.setVolume && sfx.setVolume(v); hud.menu.onEffects = (on) => { pipe.post = !!on; };
   if (hud.menu.setQuality) { hud.menu.setQuality(pipe.tier, TIERS); hud.menu.onQuality = (t) => pipe.setTier(t, true); pipe.onTier = (t) => hud.menu.setQuality(t); }
   if (hud.menu.setFps) { hud.menu.setFps(pipe.fpsCap); hud.menu.onFps = (n) => pipe.setFpsCap(n); }      // frame rate: 60 (steady) or 0 (the screen's own)
@@ -575,7 +575,7 @@ const frame = () => {
   if (!stepDt) pipe.tick(raw);
 };
 renderer.setAnimationLoop(pipe.pace(frame));      // frame pacing (quality.js): a steady rate rather than one that swings
-if (DEV) window.ff = { lotus, ctx, net, scene, cam, renderer, composer, pipe, arena, bots, THREE, cine, get me() { return ctx.me; }, get voice() { return voice; }, setBots, setEmblem,
+if (DEV) window.ff = { camSet(yaw, pitch, dist) { camYaw = yaw; camPitch = pitch; if (dist) camDist = dist; }, setEl(el, weapon) { const f = ctx.me; f.el = el; f.weapon = validWeapon(el, weapon) || defaultWeapon(el); return giveModel(f); }, lotus, ctx, net, scene, cam, renderer, composer, pipe, arena, bots, THREE, cine, get me() { return ctx.me; }, get voice() { return voice; }, setBots, setEmblem,
   get tier() { return pipe.tier; }, setTier: (t) => pipe.setTier(t), draw: () => pipe.render(),
   look(yaw, pitch) { camYaw = yaw; if (pitch !== undefined) camPitch = pitch; },
   step(seconds = 1) { stepDt = 1 / 60; const n = Math.round(seconds * 60); try { for (let i = 0; i < n; i++) { skipDraw = i < n - 1; frame(); } } finally { stepDt = 0; skipDraw = false; } } };

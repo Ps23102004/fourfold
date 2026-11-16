@@ -7,6 +7,7 @@ import { adorn } from './regalia.js';
 import { heroSkin } from './heroskin.js';
 import { EL } from './elements.js';
 import { buildWeapon } from './weapons-mesh.js';
+import { WEAPONS } from './weapons.js';
 
 const A = '/assets/', loader = new GLTFLoader(), cache = new Map();
 const load = (url) => { if (!cache.has(url)) cache.set(url, loader.loadAsync(url)); return cache.get(url); };
@@ -938,7 +939,7 @@ export async function createFighterModel(opts) {
   // wrath (ROUND4.md section 3): setRage(k) sets it; until then it follows s.st.rage (seconds of wrath left)
   let rageSet = -1, rageS = 0, rageT = 0;
   const thighs = [B('thigh_l'), B('thigh_r')], uarms = [B('upperarm_l'), B('upperarm_r')];
-  let wMesh = null;
+  let wMesh = null, carry = look.prop ? look.prop.carry : null;
   let tipObj, lastAct = '', lastAt = 0, legYaw = 0, backward = false, lean = 0, facing = 0, first = true, flashT = 0, frozen = false, speedS = 0, airT = 0;
 
   const model = {
@@ -1054,7 +1055,7 @@ export async function createFighterModel(opts) {
       procedural(dt, s, changed, def);
       pairPass(dt, s, a);
       // the held prop: carried in its rest direction unless a pose points it
-      if (look.prop && gripW < .99) alignGrip(_v.fromArray(look.prop.carry).normalize(), (1 - gripW) * .9);
+      if (carry && gripW < .99) alignGrip(_v.fromArray(carry).normalize(), (1 - gripW) * .9);      // the relic or the chosen weapon rests along its carry direction
       group.updateMatrixWorld(true);
       if (patchMat.visible) { chestB.getWorldQuaternion(_q).multiply(chestRestInv); patch.quaternion.copy(_q); chestB.getWorldPosition(_v); patch.position.copy(_v.sub(group.position)).applyQuaternion(_q2.copy(group.quaternion).invert()); patch.quaternion.premultiply(_q2); _v.set(0, .06, -.165).applyQuaternion(patch.quaternion); patch.position.add(_v); patch.rotateY(Math.PI); }
       flashT = Math.max(0, flashT - dt); if (skin.setRage) skin.setRage(rageS); skin.update(dt, s, flashT * 6);
@@ -1071,7 +1072,7 @@ export async function createFighterModel(opts) {
   if (handR && ix && pk && midB && thB) {
     const Fd = midB.position.clone(), hs = Fd.length() || 1; Fd.normalize();
     const i1 = ix.position, p1 = pk.position;
-    const Ax = RP ? gripAxis.clone() : i1.clone().sub(p1).addScaledVector(Fd, -i1.clone().sub(p1).dot(Fd)).normalize();
+    const Ax = gripAxis.clone();      // the axis the poses turn (regalia's measured one for Indra and Yama)
     const N = new THREE.Vector3().crossVectors(Fd, Ax).normalize(); if (N.dot(thB.position.clone().sub(midB.position)) < 0) N.negate();
     const G = RP && Array.isArray(RP.gripLocal) ? new THREE.Vector3().fromArray(RP.gripLocal) : i1.clone().lerp(p1, .5).addScaledVector(N, hs * .22).addScaledVector(Fd, -hs * .11);
     const X = new THREE.Vector3().crossVectors(Ax, N).normalize();
@@ -1082,6 +1083,7 @@ export async function createFighterModel(opts) {
     if (wMesh) { handR.remove(wMesh.group); wMesh = null; }
     const b = wGrip && id ? buildWeapon(THREE, id, (EL[opts.el] && EL[opts.el].glow) || look.halo || 0xffffff) : null;      // null: the baked relic (or no weapon)
     propOff = !!b; if (jewels.prop && jewels.prop.hide) jewels.prop.hide(false);
+    carry = b && WEAPONS[id] ? WEAPONS[id].carry : look.prop ? look.prop.carry : null;
     if (!b) return;
     handR.updateWorldMatrix(true, false); handR.getWorldScale(_v);      // the weapon is authored in metres: undo whatever scale the hand carries
     b.group.scale.setScalar(1 / (_v.x || 1)); b.group.position.copy(wGrip.G); b.group.quaternion.copy(wGrip.q);

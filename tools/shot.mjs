@@ -1,0 +1,54 @@
+// tools/shot.mjs: drive the real game in headless Chrome (GPU) for screenshots and checks. node tools/shot.mjs <scenario> [outdir]
+// Starts its own server on PORT (default 3051). Scenarios are functions below; each gets { page, ff, shot(name), step(sec) }.
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { homedir } from 'node:os';
+const require = createRequire(homedir() + '/.local/lib/node_modules/@playwright/cli/node_modules/');
+const { chromium } = require('playwright-core');
+const PORT = +process.env.PORT || 3051, OUT = process.argv[3] || process.env.SHOTS || '/tmp/ff-shots';
+import fs from 'node:fs'; fs.mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function run(scenario, { hash = 'dev&auto=fire&bots=fill4&skill=1&q=low', room = 'SHOT' + Math.floor(Math.random() * 1e4), width = 1280, height = 720, lobby = false } = {}) {
+  const srv = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(PORT), NO_HTTPS: '1' }, stdio: 'ignore' });
+  let browser;
+  try {
+    for (let i = 0; i < 40; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/room`)).ok) break; } catch { /* up soon */ } await sleep(150); }
+    browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+    const page = await browser.newPage({ viewport: { width, height } });
+    const errors = []; page.on('pageerror', (e) => errors.push(String(e))); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.goto(`http://127.0.0.1:${PORT}/?room=${room}#${hash}`);
+    if (lobby) { await page.waitForSelector('#lobby-weapons .wcard', { state: 'attached', timeout: 60000 }); await page.waitForSelector('[data-go="fighter"]', { timeout: 30000 }); await sleep(800); await page.click('[data-go="fighter"]'); await page.waitForSelector('#lobby-weapons .wcard', { state: 'visible', timeout: 30000 }); }
+    else await page.waitForFunction(() => window.ff && window.ff.me && window.ff.me.model, null, { timeout: 60000 });
+    const step = (sec) => page.evaluate((s) => window.ff.step(s), sec);
+    const shot = async (name) => { const f = `${OUT}/${name}.png`; await page.screenshot({ path: f }); console.log('shot', f); return f; };
+    await scenario({ page, shot, step, errors, sleep });
+    if (errors.length) console.log('page errors:', errors.slice(0, 8).join(' | '));
+    return errors;
+  } finally { try { await browser?.close(); } catch { /* closed */ } srv.kill(); }
+}
+if (process.argv[1] && /[\\/]shot\.mjs$/.test(process.argv[1])) {
+  const name = process.argv[2] || 'basic';
+  const S = {
+    basic: async ({ shot, step }) => { await step(2); await shot('basic'); },
+    lobby: async ({ page, shot, sleep }) => {
+      for (const el of ['fire', 'water', 'earth', 'wind', 'storm', 'shade']) {
+        await page.click(`[data-el="${el}"]`); await sleep(1500);
+        const n = await page.locator('#lobby-weapons .wcard').count();
+        for (let i = 0; i < n; i++) { await page.locator('#lobby-weapons .wcard').nth(i).click(); await sleep(900); await shot(`lobby-${el}-${i}`); }
+      }
+    },
+    // every weapon of every deva: idle from behind, then mid-swing against a still bot 2 m ahead
+    weapons: async ({ page, shot, step, sleep }) => {
+      await page.evaluate(() => { const b = window.ff.bots[0]; b.brain.update = () => {}; });
+      const kits = await page.evaluate(async () => (await import('/js/weapons.js')).KIT);
+      for (const el of Object.keys(kits)) for (const w of kits[el]) {
+        await page.evaluate(([el, w]) => window.ff.setEl(el, w), [el, w]);
+        await page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; f.respawn(ff.arena.spawns[0]); ff.camSet(f.yaw + Math.PI, -.12, 2.7); });
+        await step(.6); await shot(`w-${el}-${w}-idle`);
+        await page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; b.b.x = f.b.x + Math.sin(f.yaw) * 2; b.b.z = f.b.z + Math.cos(f.yaw) * 2; b.b.y = f.b.y; b.hp = 100; });
+        await page.keyboard.down('KeyJ'); await step(.14); await shot(`w-${el}-${w}-swing`); await page.keyboard.up('KeyJ'); await step(.8);
+      }
+    },
+  };
+  await run(S[name] || S.basic, name === 'lobby' ? { hash: 'dev', lobby: true } : name === 'weapons' ? { hash: 'dev&auto=fire&bots=1&skill=0&q=low' } : {});
+}
