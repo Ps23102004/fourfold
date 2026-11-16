@@ -578,6 +578,8 @@ export function createSpells(ctx) {
     return out;
   }
 
+  // a person's heavy weapon blow held past the heavy's t2 / t3 (player.js wCharge): the Double Smash (CH_K) lands harder, and full it breaks a guard
+  const CH_K = 11, MELEE_CH = [1, 1.3, 1.7], CH_GUARD = .4;
   function melee(f, o) {
     if (!f || !f.b || !EL[f.el]) return 0;
     o = o || {};
@@ -587,6 +589,7 @@ export function createSpells(ctx) {
     const e = { melee: 1, id, f: f.id, n: f.num | 0, team: Number.isInteger(f.team) ? f.team : -1, el: f.el, ts: now(),
       x: f.b.x, y: f.b.y, z: f.b.z, dx, dz, reach: clamp(validWeapon(f.el, f.weapon) ? (fin(o.reach) ? o.reach : reachOf(f.el, f.weapon, k)) : Math.max(fin(o.reach) ? o.reach : 0, MELEE[k].reach, MELEE_EL[f.el].reach || 0), 0.5, 4), k,
       bz: st0.blaze > 0 ? 1 : 0, ar: st0.armor > 0 ? 1 : 0, cn: clamp(o.cn | 0, 0, 99) };
+    if (k === CH_K && (o.ch === 1 || o.ch === 2)) e.ch = o.ch;      // a held heavy weapon blow (docs/CONTROLS.md): its charge level
     if (MELEE[k].shock) {      // Meteor: the ground under the foe it spikes (as the attacker sees him) and when he lands there
       const F = fighters(); let v = null, bd = Infinity;
       for (let i = 0; i < F.length; i++) {
@@ -636,8 +639,8 @@ export function createSpells(ctx) {
       e.bz = e.bz && as.blaze > 0 ? 1 : 0; e.ar = e.ar && as.armor > 0 ? 1 : 0; e.mt = e.mt && as.mantle > 0 ? 1 : 0;
       e.reach = Math.min(e.reach, wid ? B.reach + 0.6 : Math.max(M.reach, R.reach || 0) + 0.6);
     }
-    const mult = (e.bz ? EL.fire.t4.melee : 1) * (e.ar ? EL.earth.t4.melee : 1);
-    const dmg = Math.round(B.dmg * mult);
+    const mult = (e.bz ? EL.fire.t4.melee : 1) * (e.ar ? EL.earth.t4.melee : 1) * (e.ch ? MELEE_CH[e.ch] : 1);
+    const dmg = Math.round(B.dmg * mult), gB = Math.max(B.guard || 0, e.ch === 2 ? CH_GUARD : 0);
     const kb = B.kb, ky = B.ky, stSrc = B.status, T4 = EL.storm.t4;
     if (S) { const z = mkZone(e.id + 1, 'sig', e.el, e.f, e.team, e.x + e.dx * 1.4, e.y, e.z + e.dz * 1.4, S.radius || 1.5, 3, 0.9, e.el); if (z) { z.x1 = e.dx; z.z1 = e.dz; } }
     if (M.shock && okPos(e.gx, e.gy, e.gz)) mkZone(e.id + 2, 'telegraph', e.el, e.f, e.team, e.gx, e.gy, e.gz, M.shock.radius, 0.2, e.gt, 'mshock');
@@ -651,9 +654,9 @@ export function createSpells(ctx) {
       if (B.stun && st.stun < B.stun) st.stun = B.stun;      // a weapon's finisher riders (weapons.js): stacks with the element's, the longer wins
       if (B.root && st.root < B.root) st.root = B.root;
       const s0 = f.status, guarding = !!(s0 && s0.guard > 0);
-      if (B.guard && guarding) { s0.guard = 0; if (st.stun < B.guard) st.stun = B.guard; }      // the Breaker, the mace and the axe drop the guard
+      if (gB && guarding) { s0.guard = 0; if (st.stun < gB) st.stun = gB; }      // the Breaker, the mace and the axe drop the guard
       const n = comboCount(f.id, e.f, e.cn), sc = n >= BURST_N - 1 ? 0.6 : n >= 5 ? 0.8 : 1;      // n = hits before this one
-      info.mk = e.k; info.combo = n + 1; info.breakGuard = B.guard && guarding ? B.guard : 0; info.launch = !!M.launch; info.spike = !!M.spike;
+      info.mk = e.k; info.combo = n + 1; info.breakGuard = gB && guarding ? gB : 0; info.launch = !!M.launch; info.spike = !!M.spike;
       const v = hurt(f, sc === 1 ? dmg : Math.round(dmg * sc * 10) / 10, e.dx * kb, ky, e.dz * kb, e.f, e.el, 'melee', 0);
       info.mk = -1; info.combo = 0; info.breakGuard = 0; info.launch = false; info.spike = false;
       const landed = v === 'hit' || v === 'guard', d = took, bst = landed && n + 1 >= BURST_N;
@@ -1020,6 +1023,7 @@ export function createSpells(ctx) {
       if ((e.bz !== undefined && e.bz !== 0 && e.bz !== 1) || (e.ar !== undefined && e.ar !== 0 && e.ar !== 1)) return false;
       if ((e.mt !== undefined && e.mt !== 0 && e.mt !== 1) || (e.cj !== undefined && !okStr(e.cj))) return false;
       if (e.cn !== undefined && !(Number.isInteger(e.cn) && e.cn >= 0 && e.cn <= 99)) return false;
+      if (e.ch !== undefined && !(e.k === CH_K && (e.ch === 1 || e.ch === 2))) return false;      // a charge level only on the held heavy blow
       if (e.gx !== undefined && (!MELEE[e.k].shock || !okPos(e.gx, e.gy, e.gz) || !num(e.gt, 0.05, 2) || Math.hypot(e.gx - e.x, e.gz - e.z) > 4.5 || e.gy > e.y + 1)) return false;      // the Meteor's shock: under the foe, in reach
       return okPos(e.x, e.y, e.z) && num(e.dx, -1.01, 1.01) && num(e.dz, -1.01, 1.01) && Math.abs(Math.hypot(e.dx, e.dz) - 1) < 0.1 && num(e.reach, 0.5, 4);
     }

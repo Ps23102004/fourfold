@@ -429,6 +429,38 @@ let camYaw = Math.PI, camPitch = -.05, camDist = 3.5, sendT = 0, time = 0, lastP
 let hitStop = 0, lastAct = '', pendingClip = null;
 const look2 = { x: 0, y: 0 }, pivot = new THREE.Vector3(), want = new THREE.Vector3(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3();
 let camRide = 0;
+// ---- aim (docs/CONTROLS.md): L2 / Z / the middle mouse pulls the camera in over the shoulder and slows the look. On a pad it also assists:
+// L2 snaps the crosshair onto the foe nearest it within AIM.snap degrees, then a foe within AIM.stick slows the stick and is followed gently.
+// The shot itself is pulled onto the foe by player.js aim() (people, pad or mouse). ctx.aimLock: the id the crosshair is held on ('' none)
+const AIM = { snap: 30, stick: 7, range: 45, snapT: .16 };
+let aimK = 0, aimWas = false, snapT = 0, snapId = '';
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+function aimFoe(me, maxDeg, id = '') {
+  const r = ctx.camRay, cos = Math.cos(maxDeg * Math.PI / 180), M = ctx.match && ctx.match.state, team = M && (M.mode === 'teams' || M.mode === 'tdm');
+  let best = null, bc = cos;
+  for (const e of ctx.fighters) {
+    if (e === me || !e.alive || (team && e.team === me.team) || (id && e.id !== id)) continue;
+    const ex = e.b.x - r.ox, ey = e.b.y + 1.1 - r.oy, ez = e.b.z - r.oz, d = Math.hypot(ex, ey, ez);
+    if (d < 1.5 || d > AIM.range) continue;
+    const c = (ex * r.dx + ey * r.dy + ez * r.dz) / d;
+    if (c > bc && !raycast(arena.colliders, r.ox, r.oy, r.oz, ex / d, ey / d, ez / d, d - .6)) { bc = c; best = e; }
+  }
+  return best;
+}
+// turn the camera toward foe e by the share k of the way (0..1)
+function aimTurn(e, k) {
+  const r = ctx.camRay, ex = e.b.x - r.ox, ey = e.b.y + 1.1 - r.oy, ez = e.b.z - r.oz;
+  camYaw += wrapA(Math.atan2(ex, ez) - camYaw) * k; camPitch += (Math.atan2(ey, Math.hypot(ex, ez)) - camPitch) * k;
+}
+function aimAssist(me, dt, aiming) {
+  ctx.aimLock = '';
+  if (!aiming || !pad.on) { aimWas = aiming; snapT = 0; return; }
+  if (!aimWas) { const e = aimFoe(me, AIM.snap); if (e) { snapT = AIM.snapT; snapId = e.id; } }
+  aimWas = true;
+  if (snapT > 0) { snapT -= dt; const e = aimFoe(me, 90, snapId); if (e) { aimTurn(e, Math.min(1, dt * 16)); ctx.aimLock = e.id; } else snapT = 0; return; }
+  const e = aimFoe(me, AIM.stick);
+  if (e) { look2.x *= .55; look2.y *= .55; aimTurn(e, Math.min(1, dt * 3)); ctx.aimLock = e.id; }      // friction on the stick, and a gentle follow
+}
 function camera(dt, raw) {
   const me = ctx.me;
   if (!playing || !me) {            // lobby: the chosen fighter on a slow turntable
@@ -441,19 +473,22 @@ function camera(dt, raw) {
     }
     arena.follow && arena.follow(sp.x, sp.z); return;
   }
-  lookDelta(raw, look2);
+  const aiming = !!(me.input && me.input.aim) && me.alive !== false;
+  lookDelta(raw, look2, aiming);
   if (cine.update(dt, cam)) {      // a finisher or the awakening owns the camera; the play camera picks up where it was
     if (me.model) me.model.group.visible = true; camDist = 3.5;
     const r = ctx.camRay; r.ox = cam.position.x; r.oy = cam.position.y; r.oz = cam.position.z;
     arena.follow && arena.follow(me.b.x, me.b.z); return;
   }
+  aimAssist(me, raw, aiming);
+  aimK += ((aiming ? 1 : 0) - aimK) * Math.min(1, raw * 12);
   camYaw -= look2.x; camPitch = Math.max(-1.15, Math.min(1.25, camPitch - look2.y));
   const cp = Math.cos(camPitch), dx = Math.sin(camYaw) * cp, dy = Math.sin(camPitch), dz = Math.cos(camYaw) * cp, rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
   const rideW = me.act === 'ride' && Number.isFinite(me.seat) ? me.seat : 0;      // on a mount: ride above and behind it, not inside it
   camRide += (rideW - camRide) * Math.min(1, raw * 4);
-  const b = me.b, side = .62, up = 1.58 + camRide;
+  const b = me.b, side = .62 + aimK * .14, up = 1.58 + camRide - aimK * .04;
   pivot.set(b.x + rx * side, b.y + up, b.z + rz * side);
-  let d = 3.5 + camRide * 1.2 + (me.charge > 0 ? -.4 : 0);
+  let d = 3.5 + camRide * 1.2 + (me.charge > 0 && me.act !== 'w_wind' ? -.4 : 0) - aimK * 1.5;
   const h = raycast(arena.colliders, pivot.x, pivot.y, pivot.z, -dx, -dy, -dz, d + .3);
   if (h) d = Math.max(.5, h.dist - .3);
   camDist = d < camDist ? d : camDist + (d - camDist) * Math.min(1, raw * 5);
@@ -461,7 +496,7 @@ function camera(dt, raw) {
   cam.position.copy(want);
   if (fx.shake > 0) { cam.position.x += (Math.random() - .5) * fx.shake * .3; cam.position.y += (Math.random() - .5) * fx.shake * .3; }
   tmp.set(pivot.x + dx * 20, pivot.y + dy * 20, pivot.z + dz * 20); cam.lookAt(tmp);
-  const fov = me.charge > 0 ? 62 - me.charge * 7 : 62; if (Math.abs(cam.fov - fov) > .1) { cam.fov += (fov - cam.fov) * Math.min(1, raw * 8); cam.updateProjectionMatrix(); }
+  const fov = (me.charge > 0 ? 62 - me.charge * 7 : 62) - aimK * 12; if (Math.abs(cam.fov - fov) > .1) { cam.fov += (fov - cam.fov) * Math.min(1, raw * 8); cam.updateProjectionMatrix(); }
   if (DEV && devCam) { const f = devCam; cam.position.set(b.x + f.x * Math.sin(me.yaw + f.a) , b.y + f.y, b.z + f.x * Math.cos(me.yaw + f.a)); cam.lookAt(b.x, b.y + f.at, b.z); cam.fov = f.fov || 40; cam.updateProjectionMatrix(); }      // dev: a close camera that orbits the fighter (tools/shot.mjs)
   const r = ctx.camRay; r.ox = cam.position.x; r.oy = cam.position.y; r.oz = cam.position.z; r.dx = dx; r.dy = dy; r.dz = dz;
   if (me.model) me.model.group.visible = camDist > .9;
@@ -547,7 +582,7 @@ const frame = () => {
     if (hud.scoreboard) hud.scoreboard(!!keys.Tab);
     camera(dt, raw);
     fillInput(me.input, camYaw, camPitch);
-    if ((typeof hud.menu === 'function' && hud.menu.isOpen()) || hostPanel) { const i = me.input; i.mx = i.mz = 0; i.primary = i.heavy = i.shape = i.move = i.special = i.ult = i.jump = i.dash = i.guard = i.t1 = i.t2 = i.t3 = i.t4 = i.grab = i.emote = i.rage = false; i.emoteN = -2; }      // -2: the wheel was closed by the menu, play nothing
+    if ((typeof hud.menu === 'function' && hud.menu.isOpen()) || hostPanel) { const i = me.input; i.mx = i.mz = 0; i.light = i.strong = i.fire = i.aim = i.primary = i.heavy = i.shape = i.move = i.special = i.ult = i.jump = i.dash = i.guard = i.t1 = i.t2 = i.t3 = i.t4 = i.grab = i.emote = i.rage = false; i.emoteN = -2; }      // -2: the wheel was closed by the menu, play nothing
     if (net.isHost()) { if (botsWanted && !bots.length && (!ctx.match || ctx.match.state.phase === 'warmup')) setBots(botsWanted, +hv('skill', 1)); for (const b of bots) b.brain.update(dt); }
     const teams = ctx.match && ctx.match.teamOf;
     const warm = !ctx.match || ctx.match.state.phase === 'warmup';

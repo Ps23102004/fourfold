@@ -317,8 +317,8 @@ tap(0); if (hud.menu.isOpen() || !sentKeys.includes('KeyH:keydown')) bad('Match 
   const box = byId['pt-btns'].children, lit = () => box.map((e, i) => (e._cls.has('on') ? i : -1)).filter(i => i >= 0);
   if (box.length !== 18) bad('18 button boxes: ' + box.length);
   pad.buttons[3].pressed = true; hud.update(0.016); if (lit().join() !== '3') bad('Triangle lights box 3: ' + lit());
-  if (!/Ultimate/.test(box[3].children[1].textContent)) bad('Triangle says Ultimate: ' + box[3].children[1].textContent);
-  if (!/Strike/.test(box[7].children[1].textContent) || !/Heavy/.test(box[6].children[1].textContent)) bad('R2 Strike, L2 Heavy');
+  if (!/Heavy weapon/.test(box[3].children[1].textContent)) bad('Triangle says Heavy weapon blow: ' + box[3].children[1].textContent);
+  if (!/Shot/.test(box[7].children[1].textContent) || !/Aim/.test(box[6].children[1].textContent) || !/Light weapon/.test(box[2].children[1].textContent) || !/Ultimate/.test(box[4].children[1].textContent)) bad('R2 Shot, L2 Aim, Square light blow, L1 (+R1 Ultimate)');
   pad.buttons[3].pressed = false; pad.buttons[10].pressed = pad.buttons[11].pressed = true; hud.update(0.016); if (lit().join() !== '10,11' || !/Wrath/.test(box[10].children[1].textContent)) bad('L3+R3: ' + lit());
   pad.buttons[10].pressed = pad.buttons[11].pressed = false; pad.axes[0] = .5; hud.update(0.016); if (byId['pt-axes'].children[0].children[2].textContent !== '0.50') bad('axis 0 shows 0.50');
   pad.axes[0] = 0; tap(1); if (!hud.padTest.isOpen()) bad('Circle is tested, it must not close the controller test');

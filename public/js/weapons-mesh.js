@@ -57,10 +57,12 @@ const BUILD = {
       [new THREE.BoxGeometry(.014, .6, .026).translate(-.02, .55, 0), 'glow']], len: 1.04 };
   },
   shakti(THREE) {
-    // a leaf-shaped spearhead on a long shaft, a gold collar and a tassel of glow
-    const head = flat(THREE, [[0, 1.8], [.1, 1.56], [.085, 1.38], [.03, 1.3], [-.03, 1.3], [-.085, 1.38], [-.1, 1.56]], .02);
-    return { parts: [[cyl(THREE, .026, .028, -.45, 1.3), 'wood'], [cyl(THREE, .042, .042, 1.24, 1.32), 'gold'], [head, 'steel'], [cone(THREE, .045, 1.16, 1.27), 'gold'], [new THREE.SphereGeometry(.04, 8, 6).translate(0, -.47, 0), 'gold'],
-      [cone(THREE, .07, .98, 1.2, 6), 'glow'], [new THREE.BoxGeometry(.016, .36, .03).translate(0, 1.5, 0), 'glow']], len: 1.8 };
+    // a broad leaf-shaped spearhead on a long shaft, a gold collar and a tassel of glow. The head is two blades crossed at right angles, so it reads as a
+    // spearhead from behind and from the side alike (one flat blade seen edge-on, from the play camera, was a line on a stick)
+    const leaf = [[0, 1.92], [.13, 1.62], [.115, 1.42], [.04, 1.31], [-.04, 1.31], [-.115, 1.42], [-.13, 1.62]];
+    const head = flat(THREE, leaf, .024), head2 = flat(THREE, leaf.map(([x, y]) => [x * .7, y]), .024).rotateY(Math.PI / 2);
+    return { parts: [[cyl(THREE, .03, .032, -.45, 1.3), 'wood'], [cyl(THREE, .046, .046, 1.24, 1.33), 'gold'], [head, 'steel'], [head2, 'steel'], [cone(THREE, .05, 1.14, 1.27), 'gold'], [new THREE.SphereGeometry(.045, 8, 6).translate(0, -.47, 0), 'gold'],
+      [cone(THREE, .08, .98, 1.2, 6), 'glow'], [new THREE.BoxGeometry(.018, .42, .034).translate(0, 1.56, 0), 'glow'], [new THREE.BoxGeometry(.034, .3, .018).translate(0, 1.52, 0), 'glow']], len: 1.92 };
   },
   trishul(THREE) {
     const prong = (s) => tube(THREE, [[s * .03, 1.1, 0], [s * .14, 1.16, 0], [s * .18, 1.3, 0], [s * .13, 1.5, 0]], .02);

@@ -2332,8 +2332,8 @@ export function createVfx(scene, ctx) {
         const sx = _a.x + _b.x, sy = _a.y + _b.y, sz = _a.z + _b.z;
         if (Number.isFinite(sx + sy + sz)) { hx = sx * 0.5; hy = sy * 0.5; hz = sz * 0.5; }
       }
-      const s = 0.1 + 0.3 * ch, el = f.el;
-      if (el === 'storm' || el === 'shade') { propTip(f, _v); if (Number.isFinite(_v.x + _v.y + _v.z)) { hx = _v.x; hy = _v.y; hz = _v.z; } }
+      const wind = f.act === 'w_wind', s = (0.1 + 0.3 * ch) * (wind ? 0.55 : 1), el = f.el;      // a held heavy weapon blow (docs/CONTROLS.md): the element gathers small on the raised weapon's head, not a ball over the body
+      if (el === 'storm' || el === 'shade' || wind) { propTip(f, _v); if (Number.isFinite(_v.x + _v.y + _v.z)) { hx = _v.x; hy = _v.y; hz = _v.z; } }
       if (el === 'storm') {      // the vajra gathers the storm: a crackling ball at its tip, arcs leaping off it
         _q.identity(); orbs.add(mat(hx, hy, hz, s * 0.7, s * 0.7, s * 0.7), S.seed, 0.2 + 0.4 * ch, 0, 0, STORM[0], STORM[1], STORM[2], 0.5 * camK(hx, hy, hz));
         for (let i = 0; i < 1 + (ch > 0.6 ? 1 : 0); i++) zap(hx, hy, hz, hx + brnd(-0.7, 0.7, S.seed + 1 + i * 7) * (0.4 + ch), hy + brnd(-0.6, 0.6, S.seed + 2 + i * 7) * (0.4 + ch), hz + brnd(-0.7, 0.7, S.seed + 3 + i * 7) * (0.4 + ch), S.seed + i + bph, 0.035, STORM, 0.9, 0, 9);
@@ -2347,7 +2347,7 @@ export function createVfx(scene, ctx) {
         _q.setFromAxisAngle(AY, -tm * 9 + 1.5); _q2.setFromAxisAngle(AX, -0.5); _q.multiply(_q2);
         crescs.add(mat(hx, hy, hz, s * 1.3, s * 1.3, s * 1.3), S.seed + 1, 0.8, 0, 0, C[0], C[1], C[2], 1);
       }
-      glow.push(hx, hy, hz, 0, 0, 0, s * 5, 0, 0, C[0], C[1], C[2], (0.25 + 0.35 * ch) * (el === 'storm' || el === 'shade' ? 0.45 * camK(hx, hy, hz) : 1), 0.99);
+      glow.push(hx, hy, hz, 0, 0, 0, s * 5, 0, 0, C[0], C[1], C[2], (0.25 + 0.35 * ch) * (el === 'storm' || el === 'shade' || wind ? 0.45 * camK(hx, hy, hz) : 1), 0.99);
       lightCand(hx, hy, hz, C, 3 + 22 * ch, 2 + 3 * ch);
       const n = frate(S, 0, 30 + 70 * ch, dt), ps = el === 'fire' ? P.fire : el === 'water' ? P.water : el === 'earth' ? P.earth : P.wind;
       ps.style(0, 0, 0.05, 0, el === 'earth' ? 0 : 1, 0);

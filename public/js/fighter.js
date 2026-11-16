@@ -180,6 +180,7 @@ export const ACTS = {
   w_whip: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_whip', H: .28, len: .7, strike: [0, 1] },
   w_flurry: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_flurry', fi: .05 },
   w_draw: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_draw', H: .3, len: .65 },
+  w_wind: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_wind', fi: .1 },      // a heavy weapon blow held (docs/CONTROLS.md): the weapon raised high, held until it is let go
   noose: { clip: 'Idle_Loop', loop: true, full: true, proc: 'noose', H: .3, len: .7, strike: [0, 0] },
   bow: { clip: 'Idle_Loop', loop: true, full: true, proc: 'bow', H: .3, len: .65 },
   drain: { clip: 'Idle_Loop', loop: true, full: false, proc: 'drain', fi: .12, fo: .2 },
@@ -698,6 +699,9 @@ Object.assign(PROC, {
     const k = c.k, s = Math.sin(c.time * 22), q = Math.cos(c.time * 22); P.sy = s * .25; P.hyw = -P.sy * .6; P.oz = .25 * k; stance(P, k);
     lim(P, 1, 1, (-.15 + s * .32) * k, (1.25 + q * .15) * k, .65 * k, -.6, -1, -.3); lunge(P); grip(P, 1, s * .8, .3 + q * .2, .9);
     if (c.two > .01) P.two = c.two * .7; else guardL(P, k);
+  },
+  w_wind(P, t, c) {                                   // the Smash's raised moment held, the arms trembling as the charge grows
+    const W = WK.smash; wSwing(P, Math.min(t, .13), c, W.h, W.g, W.sy, W.sp); P.sy += Math.sin(c.time * 31) * .025 * Math.min(1, t);
   },
   w_draw(P, t, c) {                                   // the bow held out in the right hand, the string drawn to the cheek by the left and loosed
     const k = c.k, W = WK.draw; P.sy = val(t, W.sy); P.hyw = -P.sy * .85; stance(P, k);

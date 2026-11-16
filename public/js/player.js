@@ -48,7 +48,8 @@ const ENDERS = new Set([3, 7, 8, 9, 11, 14, 15, 19]);
 const FOLLOW = new Set([1, 2, 3, 7, 8, 9, 11, 17, 18, 19, 20]), SLACK = 2.8;
 // strike assist (docs/ROUND8-WEAPONS.md section 3): a person mashing Strike stands 2.5 to 4 m from the foe, not inside the 2.2 m blow; a press with a foe within
 // reach + ASSIST in front starts a string and the blow steps in (the FOLLOW lunge). Bots aim exactly and keep their tuned ranges, so it is for people only.
-const ASSIST = 1.6;      // blows that end a string: +wrath each
+const ASSIST = 1.6, SHOT = -5;      // SHOT: begin()'s forceK for a person's R2: the ranged string, never a blow, also when it waited in the buffer
+      // blows that end a string: +wrath each
 // wrath gains and the modifiers that live in the controller (ROUND4.md section 3); the awakening and the strikes are EL[el].rage / .wrath
 // warm-up practice (people only, never bots, never in a match): the ultimate and wrath meters refill and focus comes back
 // fast, so every power can be tried before the match starts. Per second.
@@ -112,6 +113,9 @@ export function attachController(ctx, f) {
   const cm = createCombo(COMBO_TABLE, { gap: .55 }), mq = [];
   let hWant = false, clock = 0, lastL = -9, flurry = 0, flPlayed = 0, launchT = 0, superT = 0, cn = 0, cnT = 9, cnV = '', bufPow = 2, hDown = -9, hTapQ = 0;
   let practiced = false, awakeT = 0, wrathT = 0, finBy = '', finV = '', finT = 0, finHit = 0, finDone = false, finTgt = '', emoteE = EMOTES[0];
+  // people's buttons (docs/CONTROLS.md): fDown / sDown when fire / strong went down; chFire: this charge is the held shot; wCharge: a heavy weapon blow winding up
+  // (wChargeT s), chNext / pendCh: its charge level (1, 2) for the blow; bufK: the blow index a buffered press keeps (-2 a shot); airAlt: the air whiffs alternate
+  let fDown = -1, fHeldP = false, chFire = false, sDown = -1, wCharge = false, wChargeT = 0, chNext = 0, pendCh = 0, bufK = -1, airAlt = 0;
 
   const setAct = (a, wind = 0) => { f.act = a; f.at = 0; f.wind = wind; };
   // why a press did nothing, for the person at the keys (bots and remote copies say nothing): a refusal must not look like a broken button
@@ -145,10 +149,27 @@ export function attachController(ctx, f) {
 
   // Where the crosshair points: a ray from the camera (the human player) or the eyes (bots), stopped by the arena
   // and by fighters. Fills o with the casting hand as origin, the direction from hand to that point, and the point.
-  function aim(o, side, range) {
+  // assist: a cast that flies (the kit's speed, m/s) is pulled onto the foe nearest the crosshair inside the aim-assist cone (people only,
+  // docs/CONTROLS.md): wider aiming than from the hip, wider on a pad than with a mouse, and led by his velocity over the flight time
+  function aim(o, side, range, assist = 0) {
     const cp = Math.cos(f.pitch); let dx = Math.sin(f.yaw) * cp, dy = Math.sin(f.pitch), dz = Math.cos(f.yaw) * cp;
     let ox = b.x, oy = b.y + 1.55, oz = b.z;
     if (f === ctx.me && !f.bot && ctx.camRay) { const r = ctx.camRay; dx = r.dx; dy = r.dy; dz = r.dz; const t = (b.x - r.ox) * dx + (b.y + 1.5 - r.oy) * dy + (b.z - r.oz) * dz; ox = r.ox + dx * t; oy = r.oy + dy * t; oz = r.oz + dz * t; }   // start beside the fighter, not at the lens: nothing behind him counts
+    if (assist > 0 && !f.bot) {
+      const deg = inp.aim ? (inp.pad ? 9 : 4) : (inp.pad ? 5 : 2), cos = Math.cos(deg * Math.PI / 180);
+      let best = null, bc = cos;
+      for (const e of ctx.fighters) {
+        if (e === f || !e.alive || (teams() && e.team === f.team) || walled(e)) continue;
+        const ex = e.b.x - ox, ez = e.b.z - oz, h = Math.hypot(ex, ez), ey = clamp(oy + dy * h / Math.max(.2, Math.hypot(dx, dz)), e.b.y + .3, e.b.y + 1.75) - oy, d = Math.hypot(ex, ey, ez);      // the nearest point of his body (feet to head) to the crosshair line
+        if (d < 1 || d > range) continue;
+        const c = (ex * dx + ey * dy + ez * dz) / d; if (c > bc) { bc = c; best = e; }
+      }
+      if (best) {
+        const d0 = Math.hypot(best.b.x - ox, best.b.y + 1.1 - oy, best.b.z - oz), lt = Math.min(.8, d0 / assist);
+        const ex = best.b.x + fin(best.b.vx) * lt - ox, ey = best.b.y + 1.1 - oy, ez = best.b.z + fin(best.b.vz) * lt - oz, d = Math.hypot(ex, ey, ez);
+        dx = ex / d; dy = ey / d; dz = ez / d;
+      }
+    }
     let dist = range;
     const h = raycast(ctx.arena.colliders, ox, oy, oz, dx, dy, dz, range);
     if (h) dist = h.dist;
@@ -183,16 +204,17 @@ export function attachController(ctx, f) {
   }
   // Which blow a Strike press becomes (ROUND4.md section 2), or -2 for the ranged string. Decided on the press itself, so a
   // press made during a blow still counts in the string (it waits in mq). Strings need a foe in reach at the first token.
-  function strikeTok() {
+  // noShot (a person's light blow, docs/CONTROLS.md): never the ranged string; with nobody in reach the weapon still swings (a string at the air)
+  function strikeTok(noShot = false) {
     if (!sp('melee')) return -2;
     if (!b.onGround && !st.fly) {
       const e = foe(blow(13).reach, .3, false, fin(ELS.MELEE[13] && ELS.MELEE[13].dy, 2.6));
       if (e && !e.b.onGround) { const r = cm.press('L', clock, true); return r ? r.k : 13; }      // both aloft (the Launcher's follow-up): air strikes
-      cm.reset(); return foe(3, .3, true) ? 4 : -2;      // coming down on a foe: the dive kick
+      cm.reset(); return foe(3, .3, true) ? 4 : noShot ? (airAlt ^= 1) : -2;      // coming down on a foe: the dive kick; a swing at the air alternates Jab and Cross (no hang, no bounce)
     }
     if (flurry > 0 && FLURRY) { lastL = clock; cm.press('L', clock, false); flurry = Math.min(flurry + 1, flMax()); return -3; }      // in a Flurry every press extends it, even with the foe knocked out of reach
     if (dashedT < .35 && foe(6.6, .6)) { cm.reset(); flurry = flPlayed = 0; return 5; }
-    if (!foe(blow(0).reach + Math.max(cm.seq() ? SLACK : 0, f.bot ? 0 : ASSIST))) { cm.reset(); flurry = flPlayed = 0; return -2; }      // a string in progress follows the knock-back (begin steps in)
+    if (!noShot && !foe(blow(0).reach + Math.max(cm.seq() ? SLACK : 0, f.bot ? 0 : ASSIST))) { cm.reset(); flurry = flPlayed = 0; return -2; }      // a string in progress follows the knock-back (begin steps in)
     const was = cm.seq(), r = cm.press('L', clock, false); lastL = clock;
     if (FLURRY && (flurry > 0 || ((was === 'LLL' || was === 'LLLL') && cm.mash(clock) >= fin(FLURRY.mash, 3)))) {
       // mash after L L L: the Flurry. Each press adds one blow (up to MELEE max), played as fast as the blows go; then the rising finisher
@@ -223,6 +245,16 @@ export function attachController(ctx, f) {
     }
     cm.reset();
     return charged ? begin('heavy', pow) : false;
+  }
+  // a person's heavy blow tapped (Triangle / right mouse): an H token whatever the range, never the power (that is the held shot). In the air the Meteor on a foe, else a Smash at the air
+  function strongTap() {
+    if (!sp('melee')) return false;
+    const air = !b.onGround && !st.fly;
+    if (st.fly) return false;
+    if (!air && RAM && dashedT < .4 && foe(6.6, .6)) { cm.reset(); flurry = flPlayed = 0; return begin('heavy', 2, RAM.k); }
+    flurry = flPlayed = 0;
+    if (air && !foe(blow(14).reach + 1, .3, false, 3.2)) { cm.reset(); return begin('heavy', 2, 10); }
+    const r = cm.press('H', clock, air); return begin('heavy', 2, r ? r.k : 10);
   }
   const flMax = () => (validWeapon(f.el, f.weapon) ? flurryMax(f.el, f.weapon) : fin(ELS.MELEE[FLURRY.k] && ELS.MELEE[FLURRY.k].max, 8));      // the Flurry's most blows (the shamsher mashes to 10)
   const addRage = (v) => { if (f.alive && st.rage <= 0 && v > 0) f.rage = Math.min(100, f.rage + v); };
@@ -280,7 +312,7 @@ export function attachController(ctx, f) {
   function finEnd() { st.fin = st.finv = 0; finBy = finV = ''; f.fk = -1; if (f.alive) { st.inv = 0; idle(); } }
   // ---- emotes (ROUND4.md section 5): four per deva, the act only
   function playEmote(n) { const L = Array.isArray(kit.emotes) && kit.emotes.length ? kit.emotes : EMOTES; emoteE = L[clamp(n | 0, 0, L.length - 1)] || EMOTES[0]; setAct(emoteE.act || 'em_pranam'); }
-  function cancel() { charging = false; f.charge = 0; pending = null; self = null; grabT = 0; mantle = null; chan = null; mq.length = 0; }
+  function cancel() { charging = false; wCharge = false; f.charge = 0; pending = null; self = null; grabT = 0; mantle = null; chan = null; mq.length = 0; }
   function endFly() { if (st.fly) { st.fly = 0; flyHold = 0; if (f.act === 'fly' || f.act === 'hover') setAct('idle'); } }
   function breakHold() {          // the holder lets go (hit, frozen, dead, cancelled): the victim's client frees itself
     if (st.hold <= 0 && !heldId) return;
@@ -390,7 +422,7 @@ export function attachController(ctx, f) {
     if (slot === 'ult') { if (f.ult < 100) { tell('Ultimate not ready: ' + Math.floor(f.ult) + '%'); return false; } }
     if (slot === 'move' && a.self && a.self.charges ? moveCh <= 0 : f.cds[slot] > 0) { if (f.cds[slot] >= .5 && slot !== 'primary' && slot !== 'heavy') tell(label(slot) + ': cooling down ' + Math.ceil(f.cds[slot]) + ' s'); return false; }
     if (busyT > 0 || (forceK >= 0 && mq.length && !popQ)) {      // a blow pressed during a blow (or while others still wait) waits its turn (up to 3, in order) so fast strings are not lost; other presses buffer as before
-      if (forceK >= 0) { if (!bufferFull(mq.length, 6)) mq.push({ slot, pow, k: forceK, t: clock }); } else { buffer = slot; bufPow = pow; bufferT = 1.2; }      // kept through the blows still queued: a power pressed mid-string comes out when the string is over (1.2 s at most)
+      if (forceK >= 0) { if (!bufferFull(mq.length, 6)) mq.push({ slot, pow, k: forceK, t: clock, ch: chNext }); } else { buffer = slot; bufPow = pow; bufK = forceK === SHOT ? SHOT : -1; bufferT = 1.2; }      // a Strike re-decides blow or shot when it comes out (as before); a person's shot stays a shot      // kept through the blows still queued: a power pressed mid-string comes out when the string is over (1.2 s at most)
       return false;
     }
     if (a.self && a.self.air === false && !b.onGround) { tell(label(slot) + ': land first'); return false; }
@@ -403,7 +435,7 @@ export function attachController(ctx, f) {
     f.focus -= cost; castIdle = 0; if (slot === 'ult') f.ult = 0;
     if (slot === 'primary') { lastChain = k >= 0 && k <= 3; if (k < 0) strN = strT < .75 ? (strN + 1) % 3 : 0; strT = 0; }
     if (slot === 'move' && a.self && a.self.charges) { moveCh--; } else if (k < 0) f.cds[slot] = fin(a.cd, 1) * (slot === 'primary' && validWeapon(f.el, f.weapon) && bowOf(f.el, f.weapon) ? bowOf(f.el, f.weapon).cd : 1);      // the bow draws a little slower, the arrow hits harder (spells.js)      // blows are paced by their own windup and recovery, not the slot's cooldown
-    pendSlot = slot; pendPow = pow; pendN = k >= 0 ? k : strN; pendK = k; pending = a;
+    pendSlot = slot; pendPow = pow; pendN = k >= 0 ? k : strN; pendK = k; pending = a; pendCh = k === 11 ? chNext : 0; chNext = 0;
     if (k >= 0) {                                         // a blow by hand or foot
       const B = blow(k); pendT = B.windup; busyT = B.windup + B.recover;
       const ram = RAM && k === RAM.k; if (ram) superT = B.windup + .4;      // the Ram is armoured: no stagger, no push while it runs
@@ -431,8 +463,9 @@ export function attachController(ctx, f) {
       const tg = foe(blow(k).reach + .6, .3, false, 3.2);
       if (tg && tg.id === cnV && cnT < 2) cn++; else cn = 0;
       cnV = tg ? tg.id : ''; cnT = 0; f.comboN = tg ? cn + 1 : 0;
-      _o.dx = fwdX(); _o.dy = 0; _o.dz = fwdZ(); _o.n = k; _o.reach = blow(k).reach; _o.pow = 1; _o.cn = cn;
-      m(f, _o); _o.cn = 0;
+      _o.dx = fwdX(); _o.dy = 0; _o.dz = fwdZ(); _o.n = k; _o.reach = blow(k).reach; _o.pow = 1; _o.cn = cn; _o.ch = pendCh; pendCh = 0;
+      if (tg && !f.bot) { const tx = tg.b.x - b.x, tz = tg.b.z - b.z, tl = Math.hypot(tx, tz); if (tl > .3) { _o.dx = tx / tl; _o.dz = tz / tl; } }      // melee aim assist (people): the blow goes at the foe it would hit within 72 degrees of the facing, not past him
+      m(f, _o); _o.cn = 0; _o.ch = 0;
       if (k === 4) { b.vy = 5; b.vx *= .3; b.vz *= .3; }      // the dive kick bounces the kicker back up
       if (k === 8) launchT = .7;      // the Launcher: a jump now follows the foe up
       if (k === 13) { b.vy = Math.max(b.vy, 4); b.onGround = false; }      // air strikes hang in the air
@@ -440,7 +473,7 @@ export function attachController(ctx, f) {
       return;
     }
     const side = slot === 'primary' ? (pendN === 0 ? 0 : 1) : 1;
-    aim(_o, side, a.range ? Math.min(60, a.range + 6) : 60);
+    aim(_o, side, a.range ? Math.min(60, a.range + 6) : 60, a.speed);
     if (a.range) {                                         // placed things: not further than the ability reaches
       const rx = _o.tx - b.x, rz = _o.tz - b.z, d = Math.hypot(rx, rz);
       if (d > a.range) { _o.tx = b.x + rx / d * a.range; _o.tz = b.z + rz / d * a.range; }
@@ -534,7 +567,7 @@ export function attachController(ctx, f) {
     if (!dot && raw >= 3) {
       f.model && f.model.flash();
       // light hits sting but do not interrupt: only a real blow (8+) staggers, breaks a charge, a flight or a hold. Otherwise the fastest strings would stun-lock
-      if (raw >= (st.rage > 0 ? RAGE.stagger : 8) && !tough) { endFly(); breakHold(); chan = null; mq.length = 0; if (!armor) { charging = false; f.charge = 0; pending = null; grabT = 0; if (st.down <= 0 && st.frozen <= 0 && st.held <= 0) { setAct(Math.random() < .5 ? 'hurt' : 'hurtHead'); st.stun = Math.max(st.stun, .2); } } }
+      if (raw >= (st.rage > 0 ? RAGE.stagger : 8) && !tough) { endFly(); breakHold(); chan = null; mq.length = 0; if (!armor) { charging = false; wCharge = false; f.charge = 0; pending = null; grabT = 0; if (st.down <= 0 && st.frozen <= 0 && st.held <= 0) { setAct(Math.random() < .5 ? 'hurt' : 'hurtHead'); st.stun = Math.max(st.stun, .2); } } }
       else if (!pending && !charging && !self && !st.guard && (f.act === 'idle' || f.act === 'hover') && st.down <= 0) setAct('hurt');
       if (f === ctx.me) { rumble(Math.min(1, .3 + dmg / 30), 160); ctx.fx && ctx.fx.addShake(Math.min(.6, .1 + dmg / 50)); ctx.hud && ctx.hud.hurtFrom && ctx.hud.hurtFrom(Math.atan2(-kx, -kz) - f.yaw); }
       ctx.sfx && ctx.sfx.play('hurt', f === ctx.me ? 1 : .5);
@@ -692,14 +725,19 @@ export function attachController(ctx, f) {
       const v = byId(heldId);
       if (!v || !v.alive) { st.hold = 0; heldId = null; idle(); }
       else if (throwT > 0) { if ((throwT -= dt) <= 0) hurl(); }
-      else if ((st.hold -= dt) <= 0 || (f.at > .12 && ((inp.grab && !prev.grab) || (inp.primary && !prev.primary)))) throwNow();
+      else if ((st.hold -= dt) <= 0 || (f.at > .12 && ((inp.grab && !prev.grab) || (inp.primary && !prev.primary) || (inp.light && !prev.light)))) throwNow();
     }
 
     // ---- actions
     // a Heavy tapped during a dodge waits for its end: the Ram is pressed while still dashing
-    const t2 = fin(kit.heavy.charge && kit.heavy.charge.t2, .25);
+    const t2 = fin(kit.heavy.charge && kit.heavy.charge.t2, .25), t3 = fin(kit.heavy.charge && kit.heavy.charge.t3, 1);
+    // a person's R2 held past a tap charges the heavy shot: the same charge as the Heavy, but let go it is always the shot, never a blow (docs/CONTROLS.md)
+    if (inp.fire && !prev.fire) fDown = clock; else if (!inp.fire) fDown = -1;
+    const fHeld = fDown >= 0 && clock - fDown >= t2, hvNow = inp.heavy || fHeld, hvPrev = prev.heavy || fHeldP; fHeldP = fHeld;
     if (inp.heavy && !prev.heavy) hDown = clock;
     if (!inp.heavy && prev.heavy && clock - hDown < t2 && self && self.type === 'dodge') hTapQ = clock;
+    if (inp.strong && !prev.strong) sDown = clock;
+    if (!inp.strong && prev.strong && self && self.type === 'dodge') hTapQ = -clock;      // negative: a person's heavy blow tapped in a dodge (the Ram)
     if (ok && !holding) {
       if (inp.rage && !prev.rage && st.rage <= 0 && f.rage < fin(kit.rage && kit.rage.need, 100)) tell('Wrath not ready: ' + Math.floor(f.rage) + '%');
       else if (inp.rage && !prev.rage && f.rage >= fin(kit.rage && kit.rage.need, 100) && st.rage <= 0) awaken();
@@ -713,21 +751,32 @@ export function attachController(ctx, f) {
       else if (st.guard && SLOTS.some((k) => k !== 'primary' && k !== 'heavy' && inp[k] && !prev[k])) tell('Guarding: let go of guard to use a power');
       if (!st.guard) {
         // heavy: hold to grow, release to throw; a tap with a foe in reach is the power palm
-        if (inp.heavy && !prev.heavy) { hWant = true; if (f.focus < kit.heavy.cost) tell('Not enough focus: ' + label('heavy') + ' needs ' + kit.heavy.cost); }
-        if (!inp.heavy) hWant = false;
-        if (hWant && !charging && !pending && f.cds.heavy <= 0 && f.focus >= kit.heavy.cost && busyT <= 0) { hWant = false; charging = true; chargeT = 0; setAct('charge'); }      // pressed during a blow and still held: the charge starts when the blow is over
+        if (hvNow && !hvPrev) { hWant = true; if (f.focus < kit.heavy.cost) tell('Not enough focus: ' + label('heavy') + ' needs ' + kit.heavy.cost); }
+        if (!hvNow) hWant = false;
+        if (hWant && !charging && !wCharge && !pending && f.cds.heavy <= 0 && f.focus >= kit.heavy.cost && busyT <= 0) { hWant = false; charging = true; chFire = fHeld && !inp.heavy; chargeT = chFire ? t2 : 0; setAct('charge'); }      // pressed during a blow and still held: the charge starts when the blow is over
+        // a person's heavy weapon blow held (Triangle / right mouse): the weapon is raised and winds up; let go and it comes down, the Double Smash
+        // at x1.3 past t2 and x1.7 (and a guard break) past t3, spells.js MELEE_CH. A tap is a string token (strongTap)
+        if (!wCharge && !charging && inp.strong && sDown >= 0 && clock - sDown >= t2 && !pending && busyT <= 0 && !mq.length && b.onGround && sp('melee')) { wCharge = true; wChargeT = t2; cm.reset(); flurry = flPlayed = 0; setAct('w_wind'); }
         if (charging) {
           chargeT += dt; f.charge = chargeOf(chargeT, f.el); castIdle = 0;
-          if (!inp.heavy) {
+          if (!hvNow) {
             charging = false; f.charge = 0;
             let pow = powOf(chargeT, f.el); if (pow >= 3 && f.focus < kit.heavy.cost3) pow = 2;
-            if (chargeT < t2) heavyTap(true, pow); else { cm.reset(); begin('heavy', pow); }
+            if (chFire) begin('heavy', Math.max(2, pow)); else if (chargeT < t2) heavyTap(true, pow); else { cm.reset(); begin('heavy', pow); }
           }
+        } else if (wCharge) {
+          wChargeT += dt; f.charge = chargeOf(wChargeT, f.el); castIdle = 0;
+          if (!inp.strong) { wCharge = false; f.charge = 0; chNext = wChargeT >= t3 ? 2 : 1; begin('heavy', chNext === 2 ? 3 : 2, 11); chNext = 0; }
         } else {
           if (!inp.heavy && prev.heavy && clock - hDown < t2) heavyTap(false);      // tapped during a blow: still a token of the string
-          else if (hTapQ && busyT <= 0) { if (clock - hTapQ < .35) heavyTap(false); hTapQ = 0; }
+          else if (hTapQ > 0 && busyT <= 0) { if (clock - hTapQ < .35) heavyTap(false); hTapQ = 0; }
+          else if (hTapQ < 0 && busyT <= 0) { if (clock + hTapQ < .35) strongTap(); hTapQ = 0; }
+          if (!inp.strong && prev.strong && !(self && self.type === 'dodge')) strongTap();      // a person's heavy blow, tapped (or held through a blow and let go before it wound up)
           // Strike: each press is a token (held, it repeats at the pace of the blows, or of the ranged string's cooldown)
           if (inp.primary && (!prev.primary || (f.cds.primary <= 0 && busyT <= 0 && !mq.length && !flurry))) { const k = strikeTok(); if (k !== -3) begin('primary', 2, k); }      // -3: a Flurry press, played below
+          // a person's light blow (Square / left mouse): the same tokens, but the weapon always swings, in reach or not; R2 is the shot, never a blow
+          if (inp.light && (!prev.light || (busyT <= 0 && !mq.length && !flurry))) { const k = strikeTok(true); if (k !== -3) begin('primary', 2, k); }
+          if (inp.fire && !prev.fire) begin('primary', 2, SHOT);
           if (inp.kick && !prev.kick) { const k = kickTok(); if (k !== -4) begin('primary', 2, k); }
           if (inp.shape && !prev.shape) begin('shape');
           if (inp.move && !prev.move) begin('move');
@@ -736,8 +785,8 @@ export function attachController(ctx, f) {
           if (inp.t1 && !prev.t1) begin('t1'); if (inp.t2 && !prev.t2) begin('t2'); if (inp.t3 && !prev.t3) begin('t3'); if (inp.t4 && !prev.t4) begin('t4');
           if (inp.grab && !prev.grab && f.cds.grab <= 0 && busyT <= 0 && !pending && grabT <= 0) { finTgt = f.canFin; grabT = .18; busyT = .42; f.cds.grab = .8; setAct('grab', .18); ctx.sfx && ctx.sfx.play('swing', .6); }
           while (mq.length && comboWindowLeft(clock, mq[0].t, .8) <= 0) mq.shift();      // pressed too long ago: dropped
-          if (busyT <= 0 && !pending && mq.length) { const q = mq.shift(); popQ = true; begin(q.slot, q.pow, q.k); popQ = false; }
-          else if (buffer && bufferT > 0 && busyT <= 0) { const s2 = buffer; buffer = ''; begin(s2, bufPow); }
+          if (busyT <= 0 && !pending && mq.length) { const q = mq.shift(); popQ = true; chNext = q.ch || 0; begin(q.slot, q.pow, q.k); popQ = false; }
+          else if (buffer && bufferT > 0 && busyT <= 0) { const s2 = buffer, k2 = bufK; buffer = ''; bufK = -1; begin(s2, bufPow, k2); }
           if (flurry > 0 && busyT <= 0 && !pending && !mq.length) {      // the Flurry plays its blows; when they are spent and the mash stopped (or is full): the rising finisher
             if (flPlayed < flurry) { flPlayed++; begin('primary', 2, FLURRY.k); }
             else if (flPlayed >= flMax() || clock - lastL > .45) { flurry = flPlayed = 0; cm.reset(); begin('primary', 2, 3); }
@@ -753,7 +802,7 @@ export function attachController(ctx, f) {
     }
     if (pending && !self) { pendT -= dt; if (pendT <= 0) release(); }
     if (chan) channelTick(dt);
-    if (!pending && !chan && !charging && !self && !mantle && thrown <= 0 && !st.guard && grabT <= 0 && busyT <= -.12 && st.down <= 0 && !locked && st.fin <= 0 && !isEm(f.act) && f.act !== 'hurt' && f.act !== 'hurtHead') idle();
+    if (!pending && !chan && !charging && !wCharge && !self && !mantle && thrown <= 0 && !st.guard && grabT <= 0 && busyT <= -.12 && st.down <= 0 && !locked && st.fin <= 0 && !isEm(f.act) && f.act !== 'hurt' && f.act !== 'hurtHead') idle();
     if ((f.act === 'hurt' || f.act === 'hurtHead') && f.at > .32) idle();
     if (isEm(f.act) && (Math.hypot(inp.mx, inp.mz) > .3 || (inp.jump && !prev.jump) || (!emoteE.loop && f.at > fin(emoteE.dur, 4)))) idle();      // Dhyana loops until he moves
 
@@ -769,7 +818,7 @@ export function attachController(ctx, f) {
     let wx = 0, wz = 0;
     if (ml > .05) { wx = -inp.mz * fwdX() - inp.mx * fwdZ(); wz = -inp.mz * fwdZ() + inp.mx * fwdX(); }
     const buff = (st.blaze > 0 ? 1.15 : 1) * (st.armor > 0 ? .85 : 1) * (st.veil > 0 ? 1.2 : 1) * (st.mantle > 0 ? 1.1 : 1) * (st.rage > 0 ? RAGE.speed : 1);
-    const slow = Math.min(f.env.slow, st.chill > 0 ? .55 : 1, st.slow > 0 ? .55 : 1) * (charging ? .55 : st.guard ? .45 : holding ? .45 : pending ? .8 : 1) * buff;
+    const slow = Math.min(f.env.slow, st.chill > 0 ? .55 : 1, st.slow > 0 ? .55 : 1) * (charging || wCharge ? .55 : st.guard ? .45 : holding ? .45 : pending ? .8 : inp.aim ? .75 : 1) * buff;
     const e = f.env;
     let flyTop = Infinity;
     if (mantle) {                                          // up the face first, then over the lip

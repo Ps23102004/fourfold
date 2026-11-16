@@ -25,9 +25,10 @@ const SLOTS = ['primary', 'heavy', 'shape', 'move', 'special', 'ult', 't1', 't2'
 const NS = SLOTS.length;
 const REACH = 2.4, REACH_COS = Math.cos(Math.PI / 6);  // spells.grab: 2.4 m, a 60 degree arc in front
 // move list: keyboard keys and gamepad glyphs per slot, and the moves every deva shares (docs/MOVES.md 1-4)
-const KEYS = { primary: [['LMB', 'J'], ['R2']], heavy: [['RMB', 'K'], ['L2']], shape: [['Q'], ['L1']], move: [['E'], ['R1']], special: [['F'], ['\u25A1']],
-  ult: [['R'], ['\u25B3']], t1: [['1'], ['\u2191']], t2: [['2'], ['\u2192']], t3: [['3'], ['\u2193']], t4: [['4'], ['\u2190']] };
-const SLOT_LBL = { primary: 'Strike', heavy: 'Heavy', shape: 'Shape', move: 'Move skill', special: 'Special', ult: 'Ultimate', t1: 'Technique 1', t2: 'Technique 2', t3: 'Technique 3', t4: 'Technique 4' };
+// the pad follows the console standard (docs/CONTROLS.md): R2 shoots, R1 casts the power L1 picked, L1 + R1 the ultimate
+const KEYS = { primary: [['Z+LMB'], ['R2']], heavy: [['Z+LMB'], ['R2']], shape: [['Q'], ['L1\u2192R1']], move: [['E'], ['L1\u2192R1']], special: [['F'], ['L1\u2192R1']],
+  ult: [['R'], ['L1+R1']], t1: [['1'], ['\u2191']], t2: [['2'], ['\u2192']], t3: [['3'], ['\u2193']], t4: [['4'], ['\u2190']] };
+const SLOT_LBL = { primary: 'Shot', heavy: 'Charged shot', shape: 'Shape', move: 'Move skill', special: 'Special', ult: 'Ultimate', t1: 'Technique 1', t2: 'Technique 2', t3: 'Technique 3', t4: 'Technique 4' };
 const RIDER = { fire: 'Every blow burns; the finisher burns longer.', water: 'Every blow soaks; the finisher soaks twice.',
   earth: 'The finisher stuns.', wind: 'The finisher launches high.',
   storm: 'The vajra swings as a mace; lightning on a soaked or chilled foe hits 40% harder.', shade: 'The danda is a staff; a marked foe takes 20% more from everything.' };
@@ -35,10 +36,12 @@ const BLOW_K = { chain: [0, 1, 2, 3], dive: [4], lunge: [5], palm: [10], kick: [
 const SHARED = [
   { id: 'weapon', isNew: 1, k: [['B'], []], name: 'Weapon', desc: () => '' },
   { id: 'kick', isNew: 1, k: [['X', 'mouse back'], ['Share']], name: 'Kick', n: '7 dmg', desc: () => 'A kick with the foot, never the weapon, free of focus. Chain it: after one blow a Sweep, after two a Roundhouse, after three an Axe Kick; two kicks make a Side Kick.' },
-  { id: 'chain', k: [['LMB', 'J'], ['R2']], name: 'Martial chain', n: '8 · 9 · 11 · 13 dmg', desc: el => 'Strike with a foe in reach: jab, cross, spin kick, rising finisher. ' + riderOf(el) },
-  { id: 'dive', isNew: 1, k: [['LMB', 'J'], ['R2']], pre: 'airborne', name: 'Dive kick', n: '12 dmg', desc: () => 'Strike in the air with a foe below or ahead: spikes him down and bounces you up.' },
-  { id: 'lunge', isNew: 1, k: [['Shift', 'J'], ['\u25CB', 'R2']], name: 'Lunge', n: '12 dmg', desc: () => 'Strike right after a dash: you lunge into the blow.' },
-  { id: 'palm', isNew: 1, k: [['RMB', 'K'], ['L2']], pre: 'tap', name: 'Smash', n: '', desc: () => 'Tap Heavy with a foe in reach: a heavy palm. Tap again for the Double Smash; after Strikes it ends the string (see Combos).' },
+  { id: 'chain', k: [['LMB', 'J'], ['\u25A1']], name: 'Light weapon blows', n: '8 · 9 · 11 · 13 dmg', desc: el => 'Your weapon, every press, in reach or not: four blows make a string, the fourth the finisher; with a foe a step away you step in. ' + riderOf(el) },
+  { id: 'dive', isNew: 1, k: [['LMB', 'J'], ['\u25A1']], pre: 'airborne', name: 'Dive kick', n: '12 dmg', desc: () => 'Light blow in the air with a foe below or ahead: spikes him down and bounces you up.' },
+  { id: 'lunge', isNew: 1, k: [['Shift', 'LMB'], ['\u25CB', '\u25A1']], name: 'Lunge', n: '12 dmg', desc: () => 'Light blow right after a dodge: you lunge into the blow.' },
+  { id: 'palm', isNew: 1, k: [['RMB', 'K'], ['\u25B3']], pre: 'tap', name: 'Heavy weapon blow', n: '', desc: () => 'Tap: a heavy blow. Tap again for the Double Smash; after light blows it ends the string (see Combos).' },
+  { id: 'wcharge', isNew: 1, k: [['RMB', 'K'], ['\u25B3']], pre: 'hold', name: 'Charged heavy blow', n: 'x1.3 · x1.7', desc: () => 'Hold the heavy blow: the weapon is raised and the charge builds; let go and it comes down. A quarter second hits 30% harder, a full second 70% harder and breaks a guard.' },
+  { id: 'aim', isNew: 1, k: [['Z', 'mid mouse'], ['L2']], pre: 'hold', name: 'Aim and shoot', n: '', desc: () => 'Hold to aim over the shoulder, then shoot (left mouse while aiming, or R2 any time): the bow looses arrows, every other weapon the deva\'s power bolts; hold the shot to charge it. Shots are pulled onto the foe nearest the crosshair; on a pad L2 snaps onto a foe near it and follows him.' },
   { id: 'grab', isNew: 1, k: [['G'], ['L3']], name: 'grab', desc: 'grab' },
   { id: 'fly', isNew: 1, k: [['Space'], ['\u2715']], pre: 'hold', name: 'fly', desc: 'fly' },
   { id: 'dash', k: [['Shift'], ['\u25CB']], name: 'Dash', n: '2 charges', desc: () => 'A quick dodge with a moment of invulnerability: it beats a grab. In flight: air-dash and stop flying.' },
@@ -78,7 +81,7 @@ const FIN0 = { fire: ['Agni Pariksha', 'The trial by fire: a pillar of sacrifici
   shade: ['Yama Pasha', 'The noose, one sharp pull, and the soul drawn out along the rope into your palm.'] };
 const SIGN0 = { fire: 'Yajna', water: 'Makara', earth: 'Vasundhara', wind: 'Pavana', storm: 'Indradhanush', shade: 'Dharma Tula' };
 const EMOTE0 = ['Pranam', 'Dhyana', 'Shankha'];
-const TOK = { L: [['LMB'], ['R2']], H: [['RMB'], ['L2']], D: [['Shift'], ['○']], K: [['X'], ['Share']] };   // combo string tokens -> keys
+const TOK = { L: [['LMB'], ['\u25A1']], H: [['RMB'], ['\u25B3']], D: [['Shift'], ['○']], K: [['X'], ['Share']] };   // combo string tokens -> keys
 const FIN_R = 6;                                            // the finisher prompt shows over finishable foes this close
 const TEAM_COL = ['#f0b64e', '#7fb0ff'];                    // Sun and Moon in teams mode
 const TEAM_NAME = ['Sun', 'Moon'];
@@ -470,6 +473,8 @@ export function createHud(ctx) {
   const ST_KEYS = ['burn', 'wet', 'chill', 'frozen', 'stun', 'mark', 'root', 'mantle', 'mirror', 'armor', 'blaze', 'veil'];
   const stEls = {}, stVal = {};
   for (const k of ST_KEYS) { stEls[k] = $('st-' + k); stVal[k] = stEls[k].querySelector('.v'); }
+  const xhair = $('xhair'), wHint = $('hint-wpn-t');
+  let wHintId = '';
   const xhCharge = $('xh-charge'), xhRing = $('xh-ring'), xhTicks = $('xh-ticks'), xhHit = $('xh-hit'), xhKill = $('xh-kill');
   const ticks = xhTicks.querySelectorAll ? Array.from(xhTicks.querySelectorAll('line')) : [];
   const hurtArcs = $('hurt').querySelectorAll ? Array.from($('hurt').querySelectorAll('path')).map(el => ({ el, t: 0 })) : [];
@@ -743,7 +748,11 @@ export function createHud(ctx) {
       if (v > 0 && changed(stVal[k], 'v', q)) stVal[k].textContent = k === 'wet' ? '×' + q : q.toFixed(1);
     }
 
-    // crosshair: charge ring, hit markers
+    // crosshair: tighter while aiming, red on the foe the aim assist holds (main.js ctx.aimLock); charge ring, hit markers
+    cls(xhair, 'aim', !!(me.input && me.input.aim)); cls(xhair, 'lock', !!ctx.aimLock);
+    // the pad's power picker: R1 casts the marked power, L1 marks the next (input.js padSel)
+    for (let i = 2; i <= 4; i++) { const on = padShown && !!me.input && me.input.sel === SLOTS[i]; cls(slotEls[i], 'psel', on); if (changed(slotEls[i], 'g', on ? 'R1' : 'L1')) slotEls[i].querySelector('.gp').textContent = on ? 'R1' : 'L1'; }
+    if (wHint && me.weapon !== wHintId) { wHintId = me.weapon; const w = infoOf(me.el, me.weapon); txt(wHint, w ? w.name : 'Fists'); }
     const ch = Math.max(0, Math.min(1, fin(me.charge, 0)));
     cls(xhCharge, 'on', ch > 0);
     q = Math.round(ch * 200) / 200;
@@ -1187,7 +1196,7 @@ export function createHud(ctx) {
     cls(el, 'new', !!isNew);
     return { el, b, d, n };
   }
-  const powRows = SLOTS.map(slot => mvRow(mvPow, KEYS[slot], slot === 'heavy' ? 'hold' : '', slot[0] === 't'));
+  const powRows = SLOTS.map(slot => mvRow(mvPow, KEYS[slot], slot === 'heavy' ? 'hold' : slot === 'primary' ? 'aim' : '', slot[0] === 't'));
   // round 4 sections: Combos (COMBOS and the deva's signature ender) and Wrath, Finisher, Emotes. Combo rows are made as the
   // table needs them and hidden when it shrinks (the key cell is rebuilt only when the string changes)
   const mvCombo = $('mv-combos'), mvWrath = $('mv-wrath'), comboRows = [];
@@ -1507,7 +1516,7 @@ export function createHud(ctx) {
   let ptOn = false, ptKey = '';
   const PT_NAME = ['Cross', 'Circle', 'Square', 'Triangle', 'L1', 'R1', 'L2', 'R2', 'Share', 'Options', 'L3', 'R3', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right', 'PS', 'Touchpad'];
   // what each button does (input.js fillInput): slot buttons name the deva's power
-  const PT_DO = ['Jump · hold to fly', 'Dash', 'special', 'ult', 'shape', 'move', 'heavy', 'primary', 'Scores', 'Menu', 'Grab · finisher (L3+R3: Wrath)', 'Guard (L3+R3: Wrath)', 't1', 't3', 't4', 't2', '(the browser\u2019s)', 'Emote wheel'];
+  const PT_DO = ['Jump · hold to fly', 'Dodge', 'Light weapon blow', 'Heavy weapon blow · hold to charge', 'Next power · with R1: Ultimate', 'Use the chosen power', 'Aim', 'primary', 'Kick', 'Menu', 'Grab · finisher (L3+R3: Wrath)', 'Guard (L3+R3: Wrath)', 't1', 't3', 't4', 't2', '(the browser\u2019s)', 'Emote wheel'];
   const ptRows = PT_NAME.map(n => { const el = mk('div', 'ptb', ptBtns); mk('b', '', el).textContent = n; return { el, t: mk('span', '', el), bar: mk('i', '', el) }; });
   const ptAx = ['Left stick X', 'Left stick Y', 'Right stick X', 'Right stick Y'].map(n => { const el = mk('div', 'pta', ptAxes); mk('span', '', el).textContent = n; const tr = mk('div', '', el); const dot = mk('i', '', tr); const v = mk('b', '', el); return { dot, v }; });
   function ptLabels() {

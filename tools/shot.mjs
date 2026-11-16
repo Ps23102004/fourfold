@@ -90,13 +90,41 @@ if (process.argv[1] && /[\\/]shot\.mjs$/.test(process.argv[1])) {
       const place = (d, yaw) => page.evaluate(([d, yaw]) => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; f.respawn(ff.arena.spawns[0]); b.b.x = f.b.x + Math.sin(f.yaw) * d; b.b.z = f.b.z + Math.cos(f.yaw) * d; b.b.y = f.b.y; b.hp = 100; ff.camSet(f.yaw, -.1, 3.2); }, [d, yaw]);
       for (const [el, w] of [['storm', 'dhanush'], ['fire', 'dhanush'], ['wind', 'dhanush']]) {
         await page.evaluate(([el, w]) => window.ff.setEl(el, w), [el, w]); await place(9, 0); await step(.5);
-        await page.keyboard.down('KeyJ'); await step(.1); await page.keyboard.up('KeyJ'); await step(.22); await shot(`fx-arrow-${el}`); await step(.8);
+        await page.keyboard.down('KeyZ'); await step(.05); await page.keyboard.down('KeyJ'); await step(.1); await page.keyboard.up('KeyJ'); await step(.22); await shot(`fx-arrow-${el}`); await page.keyboard.up('KeyZ'); await step(.8);      // Z aims, J (left mouse) then shoots (docs/CONTROLS.md)
       }
       for (const [el, w] of [['earth', 'gada'], ['earth', 'parashu'], ['wind', 'chakra'], ['fire', 'khanda'], ['water', 'trishul'], ['water', 'pasha']]) {
         await page.evaluate(([el, w]) => window.ff.setEl(el, w), [el, w]); await place(1.8, 0); await step(.5);
         for (let i = 0; i < 4; i++) { await page.keyboard.down('KeyJ'); await step(.08); await page.keyboard.up('KeyJ'); await step(.34); if (i === 3) break; }
         await step(.05); await shot(`fx-ender-${el}-${w}`); await step(.9);
       }
+    },
+    // the console-standard controls (docs/CONTROLS.md): the weapon at rest from the front (never across the face), a light blow with nobody near (the weapon
+    // still swings), the held heavy blow winding up and landing, aiming (Z) with a shot, and a fake DualSense's L2 snapping the crosshair onto a bot 15 degrees off
+    controls: async ({ page, shot, step }) => {
+      const EL = process.env.CTL_EL || 'fire', W = process.env.CTL_W || 'shakti';
+      await page.evaluate(() => { for (const b of window.ff.bots) { b.brain.update = () => {}; b.f.input.mx = b.f.input.mz = 0; } });
+      await page.evaluate(([el, w]) => window.ff.setEl(el, w), [EL, W]);
+      const away = () => page.evaluate(() => { const ff = window.ff, f = ff.me; ff.bots.forEach((b, i) => { b.f.b.x = f.b.x + 30 + i * 3; b.f.b.z = f.b.z + 30; b.f.b.vx = b.f.b.vz = 0; }); });
+      await page.evaluate(() => { const ff = window.ff, f = ff.me; f.respawn(ff.arena.spawns[0]); ff.camSet(f.yaw, -.1, 3.5); });
+      await away(); await step(.6);
+      await page.evaluate(() => window.ff.camFree({ a: 0, x: 3, y: 1.6, at: 1.25, fov: 40 })); await step(.1); await shot('ctl-front-idle');
+      await page.evaluate(() => window.ff.camFree(null)); await step(.2); await shot('ctl-back-idle');
+      await page.keyboard.down('KeyJ'); await step(.12); await shot('ctl-light-air'); await page.keyboard.up('KeyJ'); await step(.5);
+      const act1 = await page.evaluate(() => window.ff.me.act);
+      await page.keyboard.down('KeyK'); await step(1.1); await shot('ctl-heavy-windup'); const wind = await page.evaluate(() => [window.ff.me.act, window.ff.me.charge.toFixed(2)]);
+      await page.keyboard.up('KeyK'); await step(.22); await shot('ctl-heavy-land'); const land = await page.evaluate(() => window.ff.me.act); await step(.8);
+      // aim: a bot 11 m ahead and a little to the side; Z held pulls the camera in, J shoots
+      await page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f, a = f.yaw + .05; b.b.x = f.b.x + Math.sin(a) * 11; b.b.z = f.b.z + Math.cos(a) * 11; b.b.y = f.b.y; b.hp = 100; });
+      await page.keyboard.down('KeyZ'); await step(.35); await shot('ctl-aim'); await page.keyboard.down('KeyJ'); await step(.08); await page.keyboard.up('KeyJ'); await step(.18); await shot('ctl-aim-shot'); await page.keyboard.up('KeyZ'); await step(.6);
+      // a fake DualSense: L2 with a bot 15 degrees off the crosshair snaps onto it
+      await page.evaluate(() => { const p = { id: 'fake DualSense (STANDARD GAMEPAD)', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })) }; window.__pad = p; Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [p] }); });
+      await page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f, a = f.yaw + .26; b.b.x = f.b.x + Math.sin(a) * 12; b.b.z = f.b.z + Math.cos(a) * 12; b.b.y = f.b.y; });
+      await step(.3); const yaw0 = await page.evaluate(() => window.ff.me.yaw);
+      await page.evaluate(() => { window.__pad.buttons[6] = { pressed: true, value: 1 }; }); await step(.4); await shot('ctl-pad-l2-snap');
+      const snap = await page.evaluate(() => ({ lock: window.ff.ctx.aimLock, bot: window.ff.bots[0].f.id, yaw: window.ff.me.yaw }));
+      await page.evaluate(() => { window.__pad.buttons[6] = { pressed: false, value: 0 }; window.__pad.buttons[2] = { pressed: true, value: 1 }; }); await step(.1); const sq = await page.evaluate(() => window.ff.me.act);
+      await page.evaluate(() => { window.__pad.buttons[2] = { pressed: false, value: 0 }; }); await step(.5);
+      console.log(JSON.stringify({ lightAct: act1, windup: wind, landAct: land, padL2: { turnedDeg: +((snap.yaw - yaw0) * 180 / Math.PI).toFixed(1), locked: snap.lock === snap.bot }, padSquareAct: sq }));
     },
     // the look-first round (ROUND8 section 11): every weapon from the chase camera and from a close camera that orbits the fighter, idle and in the first swing.
     // LOOK_TAG names the set (before / after); LOOK_ONLY=el:weapon,... limits it; the frames are LOOK_TAG-<el>-<weapon>-<view>.png

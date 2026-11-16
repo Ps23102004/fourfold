@@ -6,8 +6,9 @@ import { fakeFx } from './stubs.mjs';
 import assert from 'node:assert/strict';
 import { box } from '../public/js/physics.js';
 import { EL, ELEMENTS, COMBOS, FIN_HP } from '../public/js/elements.js';
-import { initInput, pollPad, fillInput, endFrame, CHORD, keys } from '../public/js/input.js';
+import { initInput, pollPad, fillInput, endFrame, CHORD, keys, padSel } from '../public/js/input.js';
 import { newFighter, attachController, COMBO_TABLE, PRACTICE } from '../public/js/player.js';
+import { defaultWeapon } from '../public/js/weapons.js';
 import { createSpells } from '../public/js/spells.js';
 
 const QUIET = process.argv.includes('--quiet');
@@ -43,9 +44,9 @@ function world(el, { dummy = 1.6, phase = 'fight', foeEl = 'earth' } = {}) {
     match: { state: { mode: 'ffa', phase, settings: { finishers: true } } }, hud: { toast: (t) => toasts.push(t) } };
   const sp = createSpells(ctx); ctx.spells = sp;
   const log = [], hits = [];
-  for (const fn of ['cast', 'melee', 'grab', 'throwHeld']) { const real = sp[fn]; sp[fn] = (f, ...a) => { if (f && f.id === 'me') log.push({ fn, slot: a[0], n: a[0] && a[0].n, k: a[1] && a[1].n, t: clock.t, act: f.act }); return real.call(sp, f, ...a); }; }
+  for (const fn of ['cast', 'melee', 'grab', 'throwHeld']) { const real = sp[fn]; sp[fn] = (f, ...a) => { if (f && f.id === 'me') log.push({ fn, slot: a[0], n: a[0] && a[0].n, ch: a[0] && a[0].ch, k: a[1] && a[1].n, t: clock.t, act: f.act }); return real.call(sp, f, ...a); }; }
   const add = (id, e, x, z, yaw) => { const f = newFighter({ id, num: ctx.fighters.length, el: e }); ctx.fighters.push(f); attachController(ctx, f); f.respawn({ x, y: 0, z, yaw }); f.status.inv = 0; f.input.yaw = yaw; return f; };
-  const me = add('me', el, 0, 0, 0); ctx.me = me;
+  const me = add('me', el, 0, 0, 0); ctx.me = me; padSel.i = 0;      // R1 casts Shape until L1 picks the next
   const dm = dummy ? add('dummy', foeEl, 0, dummy, Math.PI) : null;
   let pin = !!dm;
   const frame = () => {
@@ -66,26 +67,36 @@ let fails = 0; const rows = [];
 function cell(name, fn) { try { const r = fn(); return r === undefined || r === true ? 'ok' : 'FAIL ' + r; } catch (e) { return 'FAIL ' + e.message; } }
 
 // ---- the actions: keyboard binding, pad binding, how to press it, what must happen
+// the pad is the console standard (docs/CONTROLS.md): Square light blow, Triangle heavy blow (held: charged), R2 the shot (held: charged), L2 aim,
+// R1 the chosen power (L1 picks the next), L1 + R1 the ultimate. Keyboard: J / left mouse light, K / right mouse heavy, Z held + J / left mouse the shot
+const SQ = { b: [PAD.square] }, TRI = { b: [PAD.triangle] }, L1 = { b: [PAD.L1] }, R1 = { b: [PAD.R1] };
+const shotKb = (w, bd, hold = .1, after = .6) => { press({ k: 'KeyZ' }, true); w.run(.05); press(bd, true); w.run(hold); press(bd, false); w.run(.05); press({ k: 'KeyZ' }, false); w.run(after); };
+const pick = (w, n) => { for (let i = 0; i < n; i++) w.tap(L1, .08, .08); };      // L1 taps: the next power each
 const ACTIONS = [
-  { a: 'primary (melee)', kb: { k: 'KeyJ' }, kb2: { m: 0 }, pad: { b: [PAD.R2] }, test: (w) => blows(w).includes(0) || 'no blow k0: ' + JSON.stringify(w.log.map((c) => c.fn)) },
-  { a: 'primary (ranged)', dummy: 0, kb: { k: 'KeyJ' }, kb2: { m: 0 }, pad: { b: [PAD.R2] }, test: (w) => casts(w, 'primary').length > 0 || 'no primary cast' },
-  { a: 'heavy tap (in reach)', kb: { k: 'KeyK' }, kb2: { m: 2 }, pad: { b: [PAD.L2] }, test: (w) => blows(w).length > 0 || 'no heavy blow' },
-  { a: 'heavy hold', dummy: 0, hold: 1.1, kb: { k: 'KeyK' }, kb2: { m: 2 }, pad: { b: [PAD.L2] }, test: (w) => casts(w, 'heavy').some((c) => c.slot && true) || 'no heavy cast' },
-  { a: 'shape', kb: { k: 'KeyQ' }, pad: { b: [PAD.L1] }, after: 1.5, test: (w) => casts(w, 'shape').length > 0 || 'no shape cast' },
-  { a: 'move', kb: { k: 'KeyE' }, pad: { b: [PAD.R1] }, after: 2.5, test: (w) => casts(w, 'move').length > 0 || 'no move cast' },
-  { a: 'special', kb: { k: 'KeyF' }, pad: { b: [PAD.square] }, after: 2.5, test: (w) => casts(w, 'special').length > 0 || 'no special cast' },
-  { a: 'ultimate (meter 100)', pre: (w) => { w.me.ult = 100; }, kb: { k: 'KeyR' }, pad: { b: [PAD.triangle] }, after: 3, test: (w) => (casts(w, 'ult').length > 0 && w.me.ult < 100) || 'no ult cast, ult ' + w.me.ult },
-  { a: 'ultimate pressed mid-blow', pre: (w) => { w.me.ult = 100; }, kb: { k: 'KeyR' }, pad: { b: [PAD.triangle] }, after: 3,
-    custom: (w, bd, dev) => { const S = dev === 'pad' ? { b: [PAD.R2] } : { k: 'KeyJ' }, H = dev === 'pad' ? { b: [PAD.L2] } : { k: 'KeyK' }; w.tap(S, .08, .1); w.tap(S, .08, .1); w.tap(S, .08, .1); w.tap(H, .08, .05); w.tap(bd, .1, 3); }, test: (w) => casts(w, 'ult').length > 0 || 'lost: ' + JSON.stringify(w.log.map((c) => c.fn + (c.slot && c.slot.n !== undefined ? c.slot.n : ''))) },
+  { a: 'light blow (in reach)', kb: { k: 'KeyJ' }, kb2: { m: 0 }, pad: SQ, test: (w) => blows(w).includes(0) || 'no blow k0: ' + JSON.stringify(w.log.map((c) => c.fn)) },
+  { a: 'light blow (nobody near): swings', dummy: 0, pre: (w) => { w.me.weapon = defaultWeapon(w.me.el); }, kb: { k: 'KeyJ' }, kb2: { m: 0 }, pad: SQ, test: (w) => (blows(w).length > 0 && !casts(w, 'primary').length && /^w_|^staff/.test(w.log.find((c) => c.fn === 'melee').act)) || 'blows ' + JSON.stringify(blows(w)) + ' shots ' + casts(w, 'primary').length },
+  { a: 'shot (foe in reach: still a shot)', kb: { k: 'KeyJ' }, kb2: { m: 0 }, pad: { b: [PAD.R2] }, custom: (w, bd, dev) => (dev === 'pad' ? w.tap(bd) : shotKb(w, bd)), test: (w) => (casts(w, 'primary').length > 0 && !blows(w).length) || 'shots ' + casts(w, 'primary').length + ' blows ' + JSON.stringify(blows(w)) },
+  { a: 'heavy tap (in reach)', kb: { k: 'KeyK' }, kb2: { m: 2 }, pad: TRI, test: (w) => blows(w).length > 0 || 'no heavy blow' },
+  { a: 'heavy tap (nobody near): swings', dummy: 0, kb: { k: 'KeyK' }, kb2: { m: 2 }, pad: TRI, test: (w) => (blows(w).length > 0 && !casts(w, 'heavy').length) || 'no heavy blow' },
+  { a: 'heavy held 1.1 s: charged blow', hold: 1.1, kb: { k: 'KeyK' }, kb2: { m: 2 }, pad: TRI, test: (w) => (blows(w).includes(11) && w.log.some((c) => c.fn === 'melee' && c.ch === 2)) || 'blows ' + JSON.stringify(blows(w)) },
+  { a: 'charged shot (shot held)', dummy: 0, kb: { k: 'KeyJ' }, pad: { b: [PAD.R2] }, custom: (w, bd, dev) => (dev === 'pad' ? w.tap(bd, 1.1, .8) : shotKb(w, bd, 1.1, .8)), test: (w) => casts(w, 'heavy').length > 0 || 'no heavy cast' },
+  { a: 'aim (L2, Z, middle mouse)', kb: { k: 'KeyZ' }, kb2: { m: 1 }, pad: { b: [PAD.L2] }, release: true, hold: .2, test: (w) => w.me.input.aim === true || 'aim ' + w.me.input.aim },
+  { a: 'shape', kb: { k: 'KeyQ' }, pad: R1, after: 1.5, test: (w) => casts(w, 'shape').length > 0 || 'no shape cast' },
+  { a: 'move', kb: { k: 'KeyE' }, pad: R1, after: 2.5, custom: (w, bd, dev) => { if (dev === 'pad') pick(w, 1); w.tap(bd, .1, 2.5); }, test: (w) => casts(w, 'move').length > 0 || 'no move cast' },
+  { a: 'special', kb: { k: 'KeyF' }, pad: R1, after: 2.5, custom: (w, bd, dev) => { if (dev === 'pad') pick(w, 2); w.tap(bd, .1, 2.5); }, test: (w) => casts(w, 'special').length > 0 || 'no special cast' },
+  { a: 'L1 three times: back to shape', kb: null, pad: R1, after: 1.5, custom: (w, bd) => { pick(w, 3); w.tap(bd, .1, 1.5); }, test: (w) => (casts(w, 'shape').length > 0 && !casts(w, 'move').length) || 'casts ' + JSON.stringify(w.log.map((c) => c.slot)) },
+  { a: 'ultimate (meter 100)', pre: (w) => { w.me.ult = 100; }, kb: { k: 'KeyR' }, pad: { b: [PAD.L1, PAD.R1] }, after: 3, test: (w) => (casts(w, 'ult').length > 0 && w.me.ult < 100 && !casts(w, 'shape').length) || 'no ult cast, ult ' + w.me.ult },
+  { a: 'ultimate pressed mid-blow', pre: (w) => { w.me.ult = 100; }, kb: { k: 'KeyR' }, pad: { b: [PAD.L1, PAD.R1] }, after: 3,
+    custom: (w, bd, dev) => { const S = dev === 'pad' ? SQ : { k: 'KeyJ' }, H = dev === 'pad' ? TRI : { k: 'KeyK' }; w.tap(S, .08, .1); w.tap(S, .08, .1); w.tap(S, .08, .1); w.tap(H, .08, .05); w.tap(bd, .1, 3); }, test: (w) => casts(w, 'ult').length > 0 || 'lost: ' + JSON.stringify(w.log.map((c) => c.fn + (c.slot && c.slot.n !== undefined ? c.slot.n : ''))) },
   { a: 'technique tapped mid-heavy', kb: { k: 'Digit2' }, pad: { b: [PAD.right] }, after: 3,
-    custom: (w, bd, dev) => { const H = dev === 'pad' ? { b: [PAD.L2] } : { k: 'KeyK' }; w.dm.b.z = 9; w.tap(H, .6, .02); w.tap(bd, .1, 3); }, test: (w) => casts(w, 't2').length > 0 || 'lost t2' },
-  { a: 'heavy held from mid-blow', kb: { k: 'KeyK' }, pad: { b: [PAD.L2] }, after: 1,
-    custom: (w, bd, dev) => { const S = dev === 'pad' ? { b: [PAD.R2] } : { k: 'KeyJ' }; w.tap(S, .08, .03); press(bd, true); w.run(1.2); press(bd, false); w.run(1); }, test: (w) => casts(w, 'heavy').length > 0 || 'no charged heavy' },
+    custom: (w, bd, dev) => { const H = dev === 'pad' ? TRI : { k: 'KeyK' }; w.dm.b.z = 9; w.tap(H, .6, .02); w.tap(bd, .1, 3); }, test: (w) => casts(w, 't2').length > 0 || 'lost t2' },
+  { a: 'heavy held from mid-blow', kb: { k: 'KeyK' }, pad: TRI, after: 1,
+    custom: (w, bd, dev) => { const S = dev === 'pad' ? SQ : { k: 'KeyJ' }; w.tap(S, .08, .03); press(bd, true); w.run(1.2); press(bd, false); w.run(1); }, test: (w) => blows(w).includes(11) || 'no charged blow: ' + JSON.stringify(blows(w)) },
   { a: 'grab while guarding: told why', kb: { k: 'KeyG' }, pad: { b: [PAD.L3] }, custom: (w, bd, dev) => { const G = dev === 'pad' ? { b: [PAD.R3] } : { k: 'KeyC' }; press(G, true); w.run(.3); w.tap(bd, .2, .1); press(G, false); w.run(.1); },
     test: (w) => w.toasts.some((t) => /Guard cannot grab/.test(t)) || 'toasts ' + JSON.stringify(w.toasts) },
-  { a: 'power on cooldown: told why', kb: { k: 'KeyF' }, pad: { b: [PAD.square] }, custom: (w, bd) => { w.tap(bd, .1, 2.5); w.tap(bd, .1, .1); }, test: (w) => w.toasts.some((t) => /cooling down \d+ s/.test(t)) || 'toasts ' + JSON.stringify(w.toasts) },
-  { a: 'no focus: told why', pre: (w) => { w.me.focus = 2; }, kb: { k: 'KeyQ' }, pad: { b: [PAD.L1] }, hold: .05, after: .05, test: (w) => w.toasts.some((t) => /Not enough focus/.test(t)) || 'toasts ' + JSON.stringify(w.toasts) },
-  { a: 'ultimate (meter 63): told why', pre: (w) => { w.me.ult = 63; }, kb: { k: 'KeyR' }, pad: { b: [PAD.triangle] }, test: (w) => (!casts(w, 'ult').length && w.toasts.some((t) => /Ultimate not ready: 63%/.test(t))) || 'toasts ' + JSON.stringify(w.toasts) },
+  { a: 'power on cooldown: told why', kb: { k: 'KeyF' }, pad: R1, custom: (w, bd, dev) => { if (dev === 'pad') pick(w, 2); w.tap(bd, .1, 2.5); w.tap(bd, .1, .1); }, test: (w) => w.toasts.some((t) => /cooling down \d+ s/.test(t)) || 'toasts ' + JSON.stringify(w.toasts) },
+  { a: 'no focus: told why', pre: (w) => { w.me.focus = 2; }, kb: { k: 'KeyQ' }, pad: R1, hold: .05, after: .05, test: (w) => w.toasts.some((t) => /Not enough focus/.test(t)) || 'toasts ' + JSON.stringify(w.toasts) },
+  { a: 'ultimate (meter 63): told why', pre: (w) => { w.me.ult = 63; }, kb: { k: 'KeyR' }, pad: { b: [PAD.L1, PAD.R1] }, test: (w) => (!casts(w, 'ult').length && w.toasts.some((t) => /Ultimate not ready: 63%/.test(t))) || 'toasts ' + JSON.stringify(w.toasts) },
   ...[1, 2, 3, 4].map((n) => ({ a: 'technique ' + n, kb: { k: 'Digit' + n }, pad: { b: [[0, PAD.up, PAD.right, PAD.down, PAD.left][n]] }, after: 3, test: (w) => casts(w, 't' + n).length > 0 || 'no t' + n + ' cast' })),
   { a: 'grab then throw', dummy: 1.2, kb: { k: 'KeyG' }, pad: { b: [PAD.L3] }, hold: .2, after: .3,
     test: (w, bd) => { if (w.me.status.hold <= 0) return 'no hold: dummy held ' + w.dm.status.held; w.tap(bd, .2, .8); return w.log.some((c) => c.fn === 'throwHeld') || 'no throw'; } },
@@ -139,7 +150,7 @@ const hum = [];
 for (const el of ELEMENTS) for (const [name, seq, k] of STRINGS) for (const dev of ['kb', 'pad']) for (let seed = 1; seed <= 4; seed++) {
   const r = rnd(seed * 97 + el.length), w = world(el); w.unpin(); w.run(.3); fresh(w);      // a real foe: the blows knock him back
   for (const t of seq) {
-    const bd = dev === 'kb' ? { k: t === 'L' ? 'KeyJ' : 'KeyK' } : { b: [t === 'L' ? PAD.R2 : PAD.L2] };
+    const bd = dev === 'kb' ? { k: t === 'L' ? 'KeyJ' : 'KeyK' } : { b: [t === 'L' ? PAD.square : PAD.triangle] };
     w.tap(bd, .08 + r() * .07, .15 + r() * .15);
   }
   w.run(1);
@@ -149,7 +160,7 @@ for (const el of ELEMENTS) for (const [name, seq, k] of STRINGS) for (const dev 
 // the Flurry: L L L then a mash of 7 in a second; dash then H (the Ram)
 const FL = COMBOS.find((e) => e.id === 'flurry'), RAM = COMBOS.find((e) => e.id === 'ram');
 for (const el of ELEMENTS) for (const dev of ['kb', 'pad']) {
-  const L1 = dev === 'kb' ? { k: 'KeyJ' } : { b: [PAD.R2] }, H1 = dev === 'kb' ? { k: 'KeyK' } : { b: [PAD.L2] }, DS = dev === 'kb' ? { k: 'ShiftLeft' } : { b: [PAD.circle] };
+  const L1 = dev === 'kb' ? { k: 'KeyJ' } : { b: [PAD.square] }, H1 = dev === 'kb' ? { k: 'KeyK' } : { b: [PAD.triangle] }, DS = dev === 'kb' ? { k: 'ShiftLeft' } : { b: [PAD.circle] };
   { const w = world(el); w.run(.3); fresh(w); for (let i = 0; i < 3; i++) w.tap(L1, .1, .2); for (let i = 0; i < 7; i++) w.tap(L1, .07, .07); w.run(1.5);
     const n = blows(w).filter((k) => k === FL.k).length; if (n < 3) { fails++; hum.push(el + ' ' + dev + ' Flurry: ' + n + ' flurry blows ' + JSON.stringify(blows(w))); } }
   { const w = world(el, { dummy: 4 }); w.run(.3); fresh(w); w.tap(DS, .08, .12); w.tap(H1, .1, .8);
@@ -183,12 +194,14 @@ console.log(hum.length ? 'human-timing failures:\n  ' + hum.join('\n  ') : 'huma
   assert.ok(g.me.ult === 0 && g.me.rage === 0, 'a fight refills nothing: ult ' + g.me.ult + ' rage ' + g.me.rage);
   console.log('ok - practice meters in warm-up only, people only');
 }
-// ---- triggers: analog pull past .35 strikes, a light touch does not; a digital trigger (pressed, value 0) still strikes
+// ---- triggers: analog pull past .35 shoots, a light touch does not; a digital trigger (pressed, value 0) still shoots
 {
   const w = world('fire'); w.run(.3); fresh(w);
-  gp.buttons[PAD.R2] = { pressed: true, value: .2 }; w.run(.1); gp.buttons[PAD.R2] = { pressed: false, value: 0 }; w.run(.5); assert.equal(blows(w).length, 0, 'R2 at 0.2: nothing');
-  gp.buttons[PAD.R2] = { pressed: true, value: .6 }; w.run(.1); gp.buttons[PAD.R2] = { pressed: false, value: 0 }; w.run(.5); assert.equal(blows(w).length, 1, 'R2 at 0.6: a blow');
-  gp.buttons[PAD.R2] = { pressed: true, value: 0 }; w.run(.1); gp.buttons[PAD.R2] = { pressed: false, value: 0 }; w.run(.5); assert.equal(blows(w).length, 2, 'a digital R2 (pressed, value 0): a blow');
+  const shots = () => casts(w, 'primary').length;
+  gp.buttons[PAD.R2] = { pressed: true, value: .2 }; w.run(.1); gp.buttons[PAD.R2] = { pressed: false, value: 0 }; w.run(.5); assert.equal(shots(), 0, 'R2 at 0.2: nothing');
+  gp.buttons[PAD.R2] = { pressed: true, value: .6 }; w.run(.1); gp.buttons[PAD.R2] = { pressed: false, value: 0 }; w.run(.5); assert.equal(shots(), 1, 'R2 at 0.6: a shot');
+  gp.buttons[PAD.R2] = { pressed: true, value: 0 }; w.run(.1); gp.buttons[PAD.R2] = { pressed: false, value: 0 }; w.run(.5); assert.equal(shots(), 2, 'a digital R2 (pressed, value 0): a shot');
+  assert.equal(blows(w).length, 0, 'R2 never swings the weapon');
   console.log('ok - trigger thresholds');
 }
 // ---- the browser hides a pad until a button is pressed: no pad means nothing is pressed and nothing breaks

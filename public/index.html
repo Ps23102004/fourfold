@@ -363,6 +363,13 @@ kbd svg { width: .7em; height: .95em; }
 #xhair .halo { stroke: rgba(0, 0, 0, .75); stroke-width: 3; fill: none; stroke-linecap: round; }
 #xhair .core { stroke: #fff; stroke-width: 1.3; fill: none; stroke-linecap: round; }
 #xhair .dot { fill: #fff; stroke: rgba(0, 0, 0, .8); stroke-width: 1; }
+#xhair { transition: transform .12s; }
+#xhair.aim { transform: translate(-50%, -50%) scale(.78); }
+#xhair.lock { transform: translate(-50%, -50%) scale(1.05); filter: drop-shadow(0 0 3px #ff5a3c) drop-shadow(0 0 1px #000); }
+#xhair.lock .core, #xhair.lock .dot { stroke: #ff5a3c; stroke-width: 2; }
+#xhair.lock .dot { fill: #ff5a3c; }
+#ui.pad .slot.psel { box-shadow: 0 0 0 1.5px var(--el) inset, 0 0 10px -2px var(--el); }
+#hint-wpn i { font-style: normal; opacity: .6; margin-left: .3rem; }
 #xh-charge { opacity: 0; transition: opacity .12s; }
 #xh-charge.on { opacity: 1; }
 #xh-track { stroke: rgba(0, 0, 0, .45); stroke-width: 3.5; fill: none; }
@@ -788,7 +795,7 @@ html.rejoin #lobby { display: none; }
           <div class="chosen" aria-live="polite"><div class="nm" id="lobby-chosen">Agni</div><div class="ep" id="lobby-epi"></div><div class="tg" id="lobby-chosen-tag"></div></div>
           <div class="pw">
             <div class="mvh"><span class="scr-sub" id="lobby-prev-t">Powers</span><button class="lk" type="button" id="lobby-moves">All moves <kbd>M</kbd><span class="gp">&#x25A1;</span></button></div>
-            <ul id="lobby-slots"><li data-slot="primary"><b>Strike</b><span>&ndash;</span></li><li data-slot="heavy"><b>Heavy</b><span>&ndash;</span></li><li data-slot="shape"><b>Shape</b><span>&ndash;</span></li><li data-slot="move"><b>Move</b><span>&ndash;</span></li><li data-slot="special"><b>Special</b><span>&ndash;</span></li><li data-slot="ult"><b>Ultimate</b><span>&ndash;</span></li></ul>
+            <ul id="lobby-slots"><li data-slot="primary"><b>Shot</b><span>&ndash;</span></li><li data-slot="heavy"><b>Charged</b><span>&ndash;</span></li><li data-slot="shape"><b>Shape</b><span>&ndash;</span></li><li data-slot="move"><b>Move</b><span>&ndash;</span></li><li data-slot="special"><b>Special</b><span>&ndash;</span></li><li data-slot="ult"><b>Ultimate</b><span>&ndash;</span></li></ul>
           </div>
           <div class="pw" id="lobby-weapons-box">
             <div class="mvh"><span class="scr-sub" id="lobby-weapons-t">Weapon</span><span class="note" id="lobby-weapons-hint">Press <kbd>B</kbd> in the warm-up to change it</span></div>
@@ -942,19 +949,20 @@ html.rejoin #lobby { display: none; }
           <div class="slot tech" id="sl-t4"><div class="cd"></div><div class="key"><kbd>4</kbd><span class="gp">&#x2190;</span></div><div class="tn">&#x2013;</div><div class="tc"></div><div class="cdt"></div></div>
         </div>
         <div class="slot" id="sl-primary"><div class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M8 24 18 8M13 26 23 10M18 27 26 14"/></svg></div><div class="cd"></div><div class="cdt"></div>
-          <div class="key"><kbd title="Left mouse"><svg viewBox="0 0 10 14" fill="none" stroke="currentColor" stroke-width="1"><rect x=".5" y=".5" width="9" height="13" rx="4.5"/><path d="M5 .5v5.5H.5" /><path d="M1 1.5 4.5 1v4.5H1z" fill="currentColor" stroke="none"/></svg></kbd><span class="gp">R2</span></div></div>
+          <div class="key"><kbd title="Aim (Z) and left mouse">Z</kbd><kbd title="Left mouse"><svg viewBox="0 0 10 14" fill="none" stroke="currentColor" stroke-width="1"><rect x=".5" y=".5" width="9" height="13" rx="4.5"/><path d="M5 .5v5.5H.5" /><path d="M1 1.5 4.5 1v4.5H1z" fill="currentColor" stroke="none"/></svg></kbd><span class="gp">R2</span></div></div>
         <div class="slot" id="sl-heavy"><div class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="16" cy="16" r="6.5" fill="currentColor" fill-opacity=".3"/><path d="M16 3v3.5M16 25.5V29M3 16h3.5M25.5 16H29M6.8 6.8l2.4 2.4M22.8 22.8l2.4 2.4M6.8 25.2l2.4-2.4M22.8 9.2l2.4-2.4"/></svg></div><div class="cd"></div><div class="cdt"></div>
-          <div class="key"><kbd title="Right mouse"><svg viewBox="0 0 10 14" fill="none" stroke="currentColor" stroke-width="1"><rect x=".5" y=".5" width="9" height="13" rx="4.5"/><path d="M5 .5v5.5h4.5"/><path d="M9 1.5 5.5 1v4.5H9z" fill="currentColor" stroke="none"/></svg></kbd><span class="gp">L2</span></div></div>
+          <div class="key"><kbd title="Aim (Z) and hold left mouse">Z</kbd><kbd title="Hold left mouse">hold</kbd><span class="gp">hold R2</span></div></div>
         <div class="slot" id="sl-shape"><div class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 27h24V9H4z" fill="currentColor" fill-opacity=".18"/><path d="M4 15h24M4 21h24M11 9v6M21 9v6M16 15v6M8 21v6M24 21v6"/></svg></div><div class="cd"></div><div class="cdt"></div>
-          <div class="key"><kbd>Q</kbd><span class="gp">L1</span></div></div>
+          <div class="key"><kbd>Q</kbd><span class="gp">R1</span></div></div>
         <div class="slot" id="sl-move"><div class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8l8 8-8 8M16 8l8 8-8 8"/></svg></div><div class="cd"></div><div class="cdt"></div>
-          <div class="key"><kbd>E</kbd><span class="gp">R1</span></div></div>
+          <div class="key"><kbd>E</kbd><span class="gp">L1</span></div></div>
         <div class="slot" id="sl-special"><div class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="16" cy="16" r="8.5" stroke-dasharray="4 3"/><circle cx="16" cy="16" r="3" fill="currentColor"/><path d="M16 2v3M16 27v3M2 16h3M27 16h3"/></svg></div><div class="cd"></div><div class="cdt"></div>
-          <div class="key"><kbd>F</kbd><span class="gp">&#x25A1;</span></div></div>
+          <div class="key"><kbd>F</kbd><span class="gp">L1</span></div></div>
         <div class="slot ult" id="sl-ult"><div class="fill"></div><div class="ic"><svg viewBox="0 0 32 32" fill="currentColor"><path d="M16 2.5 18.6 13.4 29.5 16 18.6 18.6 16 29.5 13.4 18.6 2.5 16 13.4 13.4z"/><circle cx="16" cy="16" r="2.4" fill="#000" fill-opacity=".35"/></svg></div><div class="cd"></div><div class="cdt"></div><div class="pct" id="ult-pct">0%</div>
-          <div class="key"><kbd>R</kbd><span class="gp">&#x25B3;</span></div></div>
+          <div class="key"><kbd>R</kbd><span class="gp">L1+R1</span></div></div>
         <div class="dashes" title="Dash"><div class="dash" id="dash0"></div><div class="dash" id="dash1"></div></div>
         <div class="hints">
+          <div class="hint on" id="hint-wpn"><kbd>LMB</kbd><span class="gp">&#x25A1;</span><span>Light</span><kbd>RMB</kbd><span class="gp">&#x25B3;</span><span>Heavy</span><i id="hint-wpn-t"></i></div>
           <div class="hint" id="hint-grab"><kbd>G</kbd><span class="gp">L3</span><span id="hint-grab-t">Grab</span></div>
           <div class="hint" id="hint-fly"><kbd>Space</kbd><span class="gp">&#x2715;</span><span id="hint-fly-t">&#x2013;</span><i id="hint-fly-sub"></i></div>
         </div>
@@ -1101,13 +1109,14 @@ html.rejoin #lobby { display: none; }
         <tr><td>Jump · double jump</td><td><kbd>Space</kbd></td><td><span class="gp">&#x2715;</span></td></tr>
         <tr><td>Fly · hold in the air</td><td>hold <kbd>Space</kbd></td><td>hold <span class="gp">&#x2715;</span></td></tr>
         <tr><td>Flying: climb · descend</td><td><kbd>Space</kbd><kbd>C</kbd></td><td><span class="gp">&#x2715;</span><span class="gp">R3</span></td></tr>
-        <tr><td>Dash · air-dash out of flight</td><td><kbd>Shift</kbd></td><td><span class="gp">&#x25CB;</span></td></tr>
-        <tr><td>Strike · combos in reach</td><td><kbd>LMB</kbd><kbd>J</kbd></td><td><span class="gp">R2</span></td></tr>
-        <tr><td>Heavy · hold to charge · tap in reach: Smash</td><td><kbd>RMB</kbd><kbd>K</kbd></td><td><span class="gp">L2</span></td></tr>
-        <tr><td>Shape (build)</td><td><kbd>Q</kbd></td><td><span class="gp">L1</span></td></tr>
-        <tr><td>Move skill</td><td><kbd>E</kbd></td><td><span class="gp">R1</span></td></tr>
-        <tr><td>Special</td><td><kbd>F</kbd></td><td><span class="gp">&#x25A1;</span></td></tr>
-        <tr><td>Ultimate · when the star meter is full</td><td><kbd>R</kbd></td><td><span class="gp">&#x25B3;</span></td></tr>
+        <tr><td>Dodge · air-dash out of flight</td><td><kbd>Shift</kbd></td><td><span class="gp">&#x25CB;</span></td></tr>
+        <tr><td>Light weapon blow · mash for the string</td><td><kbd>LMB</kbd><kbd>J</kbd></td><td><span class="gp">&#x25A1;</span></td></tr>
+        <tr><td>Heavy weapon blow · hold to charge it</td><td><kbd>RMB</kbd><kbd>K</kbd></td><td><span class="gp">&#x25B3;</span></td></tr>
+        <tr><td>Aim (aim assist pulls onto a foe)</td><td>hold <kbd>Z</kbd> or middle mouse</td><td><span class="gp">L2</span></td></tr>
+        <tr><td>Shoot: arrows (bow) or power bolts · hold to charge</td><td><kbd>Z</kbd> + <kbd>LMB</kbd></td><td><span class="gp">R2</span></td></tr>
+        <tr><td>Use the chosen power (marked on the bar)</td><td><kbd>Q</kbd> shape <kbd>E</kbd> move <kbd>F</kbd> special</td><td><span class="gp">R1</span></td></tr>
+        <tr><td>Choose the next power</td><td>&ndash;</td><td>tap <span class="gp">L1</span></td></tr>
+        <tr><td>Ultimate · when the star meter is full</td><td><kbd>R</kbd></td><td><span class="gp">L1</span>+<span class="gp">R1</span></td></tr>
         <tr><td>Techniques</td><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd></td><td><span class="gp">D-pad</span> &#x2191;&#x2192;&#x2193;&#x2190;</td></tr>
         <tr><td>Grab · again (or Strike) to throw</td><td><kbd>G</kbd></td><td><span class="gp">L3</span></td></tr>
         <tr><td>Finisher: grab a foe at low health</td><td><kbd>G</kbd></td><td><span class="gp">L3</span></td></tr>
