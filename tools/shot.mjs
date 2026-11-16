@@ -98,6 +98,23 @@ if (process.argv[1] && /[\\/]shot\.mjs$/.test(process.argv[1])) {
         await step(.05); await shot(`fx-ender-${el}-${w}`); await step(.9);
       }
     },
+    // the look-first round (ROUND8 section 11): every weapon from the chase camera and from a close camera that orbits the fighter, idle and in the first swing.
+    // LOOK_TAG names the set (before / after); LOOK_ONLY=el:weapon,... limits it; the frames are LOOK_TAG-<el>-<weapon>-<view>.png
+    look: async ({ page, shot, step }) => {
+      const TAG = process.env.LOOK_TAG || 'look', ONLY = (process.env.LOOK_ONLY || '').split(',').filter(Boolean);
+      await page.evaluate(() => { const b = window.ff.bots[0]; b.brain.update = () => {}; });
+      const kits = await page.evaluate(async () => (await import('/js/weapons.js')).KIT), seen = new Set();
+      const orbit = (a, x = 3.1, y = 1.5, at = 1.1) => page.evaluate((o) => window.ff.camFree(o), a === null ? null : { a, x, y, at, fov: 42 });
+      for (const el of Object.keys(kits)) for (const w of kits[el]) {
+        if (seen.has(el + w)) continue; seen.add(el + w); if (ONLY.length && !ONLY.includes(el + ':' + w)) continue;
+        await page.evaluate(([el, w]) => window.ff.setEl(el, w), [el, w]);
+        await page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; f.respawn(ff.arena.spawns[0]); b.b.x = f.b.x + Math.sin(f.yaw) * 1.9; b.b.z = f.b.z + Math.cos(f.yaw) * 1.9; b.b.y = f.b.y; b.hp = 100; ff.camSet(f.yaw + Math.PI, -.12, 3.4); });
+        await orbit(null); await step(.7); await shot(`${TAG}-${el}-${w}-chase`);
+        await orbit(.75); await step(.1); await shot(`${TAG}-${el}-${w}-idle`);
+        await page.keyboard.down('KeyJ'); await step(.07); await shot(`${TAG}-${el}-${w}-s1`); await step(.06); await shot(`${TAG}-${el}-${w}-s2`); await step(.07); await shot(`${TAG}-${el}-${w}-s3`);
+        await page.keyboard.up('KeyJ'); await orbit(null); await step(.9);
+      }
+    },
     // the kicks and a combo: a still bot 2 m ahead; frames at the contact of each blow
     kicks: async ({ page, shot, step }) => {
       await page.evaluate(() => { window.ff.bots[0].brain.update = () => {}; const ff = window.ff, f = ff.me; f.respawn(ff.arena.spawns[0]); ff.camSet(f.yaw + Math.PI + .6, -.1, 3.4); });
@@ -118,5 +135,5 @@ if (process.argv[1] && /[\\/]shot\.mjs$/.test(process.argv[1])) {
       console.log('PERF', JSON.stringify(r));
     },
   };
-  await run(S[name] || S.basic, name === 'lobby' ? { hash: 'dev', lobby: true } : (name === 'weapons' || name === 'kicks' || name === 'gallery' || name === 'hold' || name === 'fx') ? { hash: 'dev&auto=fire&bots=1&skill=0&q=low' } : name === 'perf' ? { hash: 'dev&auto=fire&bots=fill6&skill=2&q=high' } : {});
+  await run(S[name] || S.basic, name === 'lobby' ? { hash: 'dev', lobby: true } : (name === 'weapons' || name === 'kicks' || name === 'gallery' || name === 'hold' || name === 'fx' || name === 'look') ? { hash: 'dev&auto=fire&bots=1&skill=0&q=low' } : name === 'perf' ? { hash: 'dev&auto=fire&bots=fill6&skill=2&q=high' } : {});
 }

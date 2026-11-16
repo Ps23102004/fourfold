@@ -424,6 +424,7 @@ if (hud.menu) { hud.menu.onVolume = (v) => sfx.setVolume && sfx.setVolume(v); hu
   hud.menu.onLeave = () => location.reload(); }
 
 // ---- camera
+let devCam = null;
 let camYaw = Math.PI, camPitch = -.05, camDist = 3.5, sendT = 0, time = 0, lastPhase = '', botsWanted = isFill(hv('bots')) ? hv('bots') : +hv('bots', 0);
 let hitStop = 0, lastAct = '', pendingClip = null;
 const look2 = { x: 0, y: 0 }, pivot = new THREE.Vector3(), want = new THREE.Vector3(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3();
@@ -461,6 +462,7 @@ function camera(dt, raw) {
   if (fx.shake > 0) { cam.position.x += (Math.random() - .5) * fx.shake * .3; cam.position.y += (Math.random() - .5) * fx.shake * .3; }
   tmp.set(pivot.x + dx * 20, pivot.y + dy * 20, pivot.z + dz * 20); cam.lookAt(tmp);
   const fov = me.charge > 0 ? 62 - me.charge * 7 : 62; if (Math.abs(cam.fov - fov) > .1) { cam.fov += (fov - cam.fov) * Math.min(1, raw * 8); cam.updateProjectionMatrix(); }
+  if (DEV && devCam) { const f = devCam; cam.position.set(b.x + f.x * Math.sin(me.yaw + f.a) , b.y + f.y, b.z + f.x * Math.cos(me.yaw + f.a)); cam.lookAt(b.x, b.y + f.at, b.z); cam.fov = f.fov || 40; cam.updateProjectionMatrix(); }      // dev: a close camera that orbits the fighter (tools/shot.mjs)
   const r = ctx.camRay; r.ox = cam.position.x; r.oy = cam.position.y; r.oz = cam.position.z; r.dx = dx; r.dy = dy; r.dz = dz;
   if (me.model) me.model.group.visible = camDist > .9;
   arena.follow && arena.follow(b.x, b.z);
@@ -596,7 +598,7 @@ const frame = () => {
   if (!stepDt) pipe.tick(raw);
 };
 renderer.setAnimationLoop(pipe.pace(frame));      // frame pacing (quality.js): a steady rate rather than one that swings
-if (DEV) window.ff = { camSet(yaw, pitch, dist) { camYaw = yaw; camPitch = pitch; if (dist) camDist = dist; }, setEl(el, weapon) { const f = ctx.me; f.el = el; f.weapon = validWeapon(el, weapon) || defaultWeapon(el); return giveModel(f); }, lotus, ctx, net, scene, cam, renderer, composer, pipe, arena, bots, THREE, cine, get me() { return ctx.me; }, get voice() { return voice; }, setBots, setEmblem,
+if (DEV) window.ff = { camFree(o) { devCam = o || null; }, camSet(yaw, pitch, dist) { camYaw = yaw; camPitch = pitch; if (dist) camDist = dist; }, setEl(el, weapon) { const f = ctx.me; f.el = el; f.weapon = validWeapon(el, weapon) || defaultWeapon(el); return giveModel(f); }, lotus, ctx, net, scene, cam, renderer, composer, pipe, arena, bots, THREE, cine, get me() { return ctx.me; }, get voice() { return voice; }, setBots, setEmblem,
   get tier() { return pipe.tier; }, setTier: (t) => pipe.setTier(t), draw: () => pipe.render(),
   look(yaw, pitch) { camYaw = yaw; if (pitch !== undefined) camPitch = pitch; },
   step(seconds = 1) { stepDt = 1 / 60; const n = Math.round(seconds * 60); try { for (let i = 0; i < n; i++) { skipDraw = i < n - 1; frame(); } } finally { stepDt = 0; skipDraw = false; } } };

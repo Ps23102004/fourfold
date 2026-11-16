@@ -242,3 +242,26 @@ kicks; effects, bots, move list; review fixes; Qwen helpers. Run `git log --onel
 - **Direction variants** of Strike (a forward or backward press giving another blow) are not built; the kick tokens are the variants.
 - Kailash: a hurt bot cannot reliably reach a lotus across the ring's gap (the 1.5 m walk map and the edge back-off); it is reported, not asserted, in `tools/test-bot-lotus.mjs`.
 - Untested: a real gamepad (Share as Kick, Home as scoreboard), the mouse back button in a real browser, Firefox and Safari, a real Oracle account (the deploy scripts are syntax-checked and the Docker + Caddy stack was run and joined over wss locally), and the Cloudflare tunnel script (not run: starting a public tunnel needs the owner's go-ahead).
+
+## 11. Round 8c: weapons that read as weapons (design, before building)
+
+Parth's verdict after playing: the weapons are still bad, "getting from skin", there is no weapon combat, and the shapes are not great. Frames of the build before this round
+(`LOOK_TAG=before node tools/shot.mjs look <dir>`, chase camera and a close orbiting camera, idle and the first swing) show:
+
+**What is wrong (looked at, every weapon):**
+1. *Colour.* The scene is graded orange and the deva's skin and cloth are saturated; steel built as `0xeef2f8` at metalness .5 renders dark purple-brown there, and the wood is dark, so the
+   weapon is the same dark orange-brown as the body and reads as part of it. A weapon needs its own value range: bright cool steel, pale wood, bright gold, a small emissive floor so it is never darker than the skin, and the deva's colour only on edges and runes.
+2. *Size and silhouette.* Bodies are about 1.0 to 1.8 m long but thin (blades 7 to 10 cm, shafts 3 cm), so at chase distance they are a stick. Heads, blades, the axe and the mace head must be 1.4 to 1.7x larger in the cross-section.
+3. *Hand.* In idle the weapon points mostly up beside the head or hides behind the thigh; the khanda is not visible at all from the chase camera.
+4. *Combat.* A blow only plays the deva's fist act (jab, cross, upper...) with the weapon dangling at its carry direction: no arc, no windup, the weapon never leads the motion.
+
+**Design.**
+- *Swing acts.* New procedural acts `w_slashR, w_slashL, w_rise, w_smash, w_side, w_thrust, w_thrust2, w_spin, w_whip, w_whip2, w_bash, w_flurry, w_draw` in `fighter.js`, built like the staff blows
+  (`staffBlow`): keyframed right-hand path, a keyframed weapon direction `P.g` (so the mesh visibly sweeps: the blade leads, the arm follows), spine twist, a step in, left hand joins on long weapons (`P.two`). Contact is the act's `H`; the controller's windup/recover (and so every number from `effBlow` and `timeMul`) are unchanged.
+- *Which swing.* `weapons.js` gets a pure `swingOf(type, k)`: weapon type x blow index -> act name (null for kicks, air blows and the baked relics' own staff acts). The controller (`player.js blow(k)`) puts that act into `f.act`, so it travels in the state like any act and remote clients animate it from the act name alone. Each weapon type gives each string step a different swing: sword/sabre alternate forehand and backhand and finish overhead; spear and trident thrust and finish with a lunge; mace and axe chop side-to-side and finish overhead; discus slashes and spins; the noose whips overhand then sidearm; the bow bashes, and the ranged Strike plays `w_draw` (draw to the cheek and loose).
+- *Trail and impact.* The trail already follows `wMesh.tip`; it is redone as a short ribbon of the blade's actual edge, wide in proportion to the blade, and brightest at the contact frame. Hit sparks stay by weight; the finisher flourishes of 8b stay.
+- *Bodies.* Rebuilt larger with distinct silhouettes (khanda with a broad leaf blade and basket guard; shamsher curved; shakti with a leaf head and tassel; trishul with a wide trident; gada with a ribbed spiked head; parashu a broad bearded crescent; chakra a bladed ring with a hand grip; dhanush a recurve with the string; pasha a coiled rope and loop) on pale steel, warm wood, bright gold.
+- *Colour.* Materials get an emissive floor so they never go darker than the deva; the deva's glow colour is limited to the edge strip and runes.
+- *Idle.* A guard carry per type that the chase camera can see (the head clear of the shoulder and the body).
+
+**Verification.** Contact sheets (`look`) before and after for every weapon, Read as images; `tools/test-anim.mjs` and a new `tools/test-swings.mjs` (every act exists, the pose reaches its target at `H`, the weapon direction at `H` points at the foe's side, no NaN, every (type, k) maps to a defined act); the suites, the bot suite and the e2e (the act name travels over the network).
