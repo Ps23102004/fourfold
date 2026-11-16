@@ -18,7 +18,7 @@ for (const [id, w] of Object.entries(WEAPONS)) {
   ok(w.name && w.hindi && w.desc && w.type && w.mesh && w.sfx && w.trail && w.trail.w > 0 && w.trail.len > 0 && [1, 2, 3].includes(w.w8), `${id}: has name, text, trail, weight class, sound and mesh key`);
   ok(w.dmg > 0 && w.spd > 0 && w.kb > 0 && w.reach > -.5 && w.reach < 1.5, `${id}: numbers in range`);
   if (!w.bow) { const r = w.dmg / w.spd; ok(r >= .96 && r <= 1.06, `${id}: dmg/spd ${r.toFixed(3)} in 0.96..1.06`); }
-  else { const r = w.dmg / w.spd, rb = w.bow.dmg / w.bow.cd; ok(r > .9 && rb > 1.05 && rb < 1.12, `${id}: melee ${r.toFixed(2)}, ranged ${rb.toFixed(2)} per second`); }
+  else { const r = w.dmg / w.spd, rb = w.bow.dmg / w.bow.cd; ok(r >= .96 && rb > 1.1 && rb < 1.2, `${id}: melee ${r.toFixed(2)}, ranged ${rb.toFixed(2)} per second`); }
 }
 const used = new Set(Object.values(KIT).flat()); ok([...Object.keys(WEAPONS)].every((id) => used.has(id)), 'every weapon belongs to some deva');
 for (const el of ELEMENTS) for (const id of kitOf(el)) ok(WEAPONS[id].mesh !== 'own' || id === 'vajra' || id === 'danda', `${el}/${id}: only vajra and danda use the baked prop`);
@@ -49,7 +49,7 @@ ok(effBlow('shade', 'danda', 0).reach === 2.6 && effBlow('storm', 'vajra', 0).dm
   ok(near(g.dmg, b.dmg * 1.3) && near(g.kb, b.kb * 1.5) && g.guard === .2 && g.stun === .5 && g.reach > b.reach, 'gada: x1.3 damage, x1.5 push, guard break, finisher stun, +reach');
   ok(timeMul('earth', 'gada', 3) === 1.3 && timeMul('earth', 'gada', 14) === 1, 'gada is slower; the air Meteor is not a weapon blow');
   ok(effBlow('earth', 'parashu', 3).down >= .8 && effBlow('earth', 'parashu', 0).down === 0 && effBlow('earth', 'parashu', 0).guard === .3, 'parashu: knock-down only on a finisher, guard break on every blow');
-  ok(effBlow('wind', 'chakra', 3).arc === 360 && effBlow('wind', 'chakra', 0).arc === 130, 'chakra: 360 degrees on the finisher, 130 otherwise');
+  ok(effBlow('wind', 'chakra', 3).arc === 360 && effBlow('wind', 'chakra', 0).arc === 120, 'chakra: 360 degrees on the finisher, 120 otherwise');
   const p = effBlow('water', 'pasha', 3), p0 = effBlow('water', null, 3);
   ok(p.root === .5 && p.kb < 0 && p.kb > -4 && p0.kb > 0 && p.min === .6 && reachOf('water', 'pasha', 0) >= 3, 'pasha: root, a pull, a dead zone, whip reach');
   ok(reachOf('fire', 'shakti', 0) > reachOf('fire', 'khanda', 0) && reachOf('fire', 'khanda', 0) > reachOf('fire', 'dhanush', 0), 'reach order: spear > sword > bow');

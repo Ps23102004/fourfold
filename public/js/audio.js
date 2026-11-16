@@ -7,6 +7,7 @@ const sfx = (() => {
   let noiseBuffer = null;
   let musicTimer = null;
   let musicPlaying = false;
+  let pitch = 1;      // play()'s rate for the sounds that take one
 
   function ensureNoiseBuffer() {
     if (noiseBuffer) return noiseBuffer;
@@ -119,6 +120,13 @@ const sfx = (() => {
     swing() {
       noise(0.12, 'bandpass', 600, 1800, 0.4);
     },
+    // weapon sounds (docs/ROUND8-WEAPONS.md section 4): one family per weapon class, each a little different every time through `pitch` (play's third argument)
+    blade() { noise(0.1, 'bandpass', 900 * pitch, 3200 * pitch, 0.38); tone('triangle', 1700 * pitch, 2300 * pitch, 0.05, 0.1, 0.03); },
+    blunt() { noise(0.16, 'lowpass', 900 * pitch, 250 * pitch, 0.5); tone('sine', 110 * pitch, 60, 0.12, 0.3); },
+    pierce() { noise(0.07, 'highpass', 2500 * pitch, 4500 * pitch, 0.3); tone('sawtooth', 600 * pitch, 1500 * pitch, 0.06, 0.1); },
+    whip() { noise(0.09, 'highpass', 1800 * pitch, 6000 * pitch, 0.38); tone('square', 3000 * pitch, 900 * pitch, 0.04, 0.12, 0.05); },
+    bow() { tone('triangle', 320 * pitch, 140 * pitch, 0.09, 0.3); noise(0.06, 'highpass', 3000 * pitch, 3000 * pitch, 0.2, 0.02); },
+    clang() { tone('square', 1400 * pitch, 1200 * pitch, 0.1, 0.22); tone('triangle', 2100 * pitch, 2000 * pitch, 0.16, 0.18); noise(0.04, 'highpass', 3500, 3500, 0.3); },
     hit() {
       tone('square', 220, 90, 0.08, 0.45);
       noise(0.05, 'highpass', 2000, 2000, 0.3);
@@ -209,8 +217,9 @@ const sfx = (() => {
       master.gain.value = 0.5;
       master.connect(ctx.destination);
     },
-    play(name, vol = 1) {
+    play(name, vol = 1, rate = 1) {
       if (!ctx || !master) return;
+      pitch = Number.isFinite(rate) && rate > .3 && rate < 3 ? rate : 1;
       const fn = sounds[name];
       if (typeof fn !== 'function') return;
       const saved = master.gain.value;

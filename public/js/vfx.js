@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { bolt, branch, chain } from './lightning.js';
 import { createMount } from './mounts.js';
 import { EL as GAME_EL } from './elements.js';
+import { WEAPONS } from './weapons.js';
 
 const TAU = Math.PI * 2;
 const TK = 14;                       // trail points per record
@@ -2191,7 +2192,7 @@ export function createVfx(scene, ctx) {
         return;
       }
       case 'hit': {
-        if (kind === 'melee' || str(ev.what) === 'melee') { const n = Number.isFinite(ev.n) ? ev.n : Math.round(num(ev.pow, 1)) - 1; meleeHit(el, x, y, z, nx, ny, nz, n === 3 || n === 6 || n === 7 || n === 8 || n === 9 || n === 11 || n === 14 || n === 15); if (n >= 7) comboHit(el, n, x, y, z, nx, nz); return; }
+        if (kind === 'melee' || str(ev.what) === 'melee') { const n = Number.isFinite(ev.n) ? ev.n : Math.round(num(ev.pow, 1)) - 1; meleeHit(el, x, y, z, nx, ny, nz, n === 3 || n === 6 || n === 7 || n === 8 || n === 9 || n === 11 || n === 14 || n === 15 || n === 19, weightOf(ev.by)); if (n >= 7) comboHit(el, n, x, y, z, nx, nz); return; }
         burst(el, x, y, z, 22 + 10 * pw, 6 + 2 * pw, nx, ny, nz, 0.6, 1.2 + 0.2 * pw);
         flash(x, y, z, 0.4, 1.5 + 0.5 * pw, 0.18, C, 1, 0);
         flash(x, y, z, 0.2, 1.2 + 0.4 * pw, 0.12, WHITE, 1, 3);
@@ -2785,8 +2786,8 @@ export function createVfx(scene, ctx) {
   }
 
   // ---- one-shot events of the new moves
-  function meleeHit(el, x, y, z, nx, ny, nz, strong) {
-    const s = strong ? 1.7 : 1, C = elc(el);
+  function meleeHit(el, x, y, z, nx, ny, nz, strong, wt = 1) {      // wt: the weapon's weight (0.9 light .. 1.3 heavy), ROUND8 section 4
+    const s = (strong ? 1.7 : 1) * wt, C = elc(el);
     if (el === 'fire') {
       flash(x, y, z, 0.3, 1.3 * s, 0.14, FIRE, 0.85, 0); flash(x, y, z, 0.15, 0.8 * s, 0.1, WHITE, 0.6, 3);
       burst('fire', x, y, z, Math.round(16 * s), 6 * s, nx, ny, nz, 1.3, 1.1 * s);
@@ -2888,6 +2889,13 @@ export function createVfx(scene, ctx) {
     else out.set(b.x + lx * 0.13, b.y + 0.08, b.z + lz * 0.13);
     return out;
   }
+  // the weight of the weapon the attacker (a fighter id) wields: 0.9 / 1 / 1.3, 1 without a weapon (docs/ROUND8-WEAPONS.md section 4)
+  function weightOf(id) {
+    const F = ctx.fighters; if (!F || typeof id !== 'string') return 1;
+    for (let i = 0; i < F.length; i++) if (F[i] && F[i].id === id) { const w = WEAPONS[F[i].weapon]; return w ? (w.w8 === 3 ? 1.3 : w.w8 === 1 ? 0.9 : 1) : 1; }
+    return 1;
+  }
+  const weaponHeld = (f) => !!(f.weapon && f.model && typeof f.model.weaponMesh === 'function' && f.model.weaponMesh());
   // which hand (0, 1) or foot (2, 3) strikes in a melee act, -1 when the act is not a blow
   function meleeLimb(a) {
     if (a === 'jabL' || a === 'ppalm') return 0;
@@ -2897,7 +2905,9 @@ export function createVfx(scene, ctx) {
     return -1;
   }
   function drawMelee(f, S, C, dt) {
-    const a = typeof f.act === 'string' ? f.act : '', el = f.el, L0 = meleeLimb(a), L = L0 >= 0 ? L0 : comboLimb(a, el), at = num(f.at, 0), two = a === 'ppalm' || comboTwo(a, el);
+    const a = typeof f.act === 'string' ? f.act : '', el = f.el, L0 = meleeLimb(a), at = num(f.at, 0), two = a === 'ppalm' || comboTwo(a, el);
+    let L = L0 >= 0 ? L0 : comboLimb(a, el);
+    if (L >= 0 && L < 2 && weaponHeld(f)) L = 4;      // a hand blow with a weapon in it: the trail follows the weapon's tip
     if (L !== S.mLimb || at < S.mAt) { S.mt.tn = 0; S.mt2.tn = 0; }
     S.mLimb = L; S.mAt = at;
     const on = L >= 0 && at < (L0 >= 0 ? (L === 4 ? 0.5 : 0.42) : comboWin(a)), kick = L >= 2, staff = L === 4;

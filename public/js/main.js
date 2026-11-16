@@ -12,7 +12,8 @@ import { loadFighterAssets, createFighterModel } from './fighter.js';
 import { ARENAS, arenaById } from './arenas.js';
 import { createCine } from './cine.js';
 import { createLotus } from './lotus.js';
-import { validWeapon, defaultWeapon, kitOf, infoOf } from './weapons.js';
+import { validWeapon, defaultWeapon, kitOf, infoOf, WEAPONS } from './weapons.js';
+import { hitStop as hitStopFor, shakeFor, swingRate } from './feel.js';      // ROUND8 section 4: what a blow feels like, by weapon weight
 import { cleanRules } from './rules.js';
 import { MELEE } from './elements.js';
 
@@ -486,7 +487,26 @@ function watchCine(me) {
 }
 // the enders of a string: the chain's and the palm's finishers, and the round-4 enders (Breaker, Launcher, Signature, Smash, Meteor, Ram)
 const ender = (k) => { const M = MELEE[k]; return !!M && !!(M.finisher || M.ender || M.breakGuard || M.launch || M.spike || k === 9 || k === 11 || k === 15); };
-function comboKick() { hitStop = .08; if (!cine.active) { cam.fov += 5; cam.updateProjectionMatrix(); } }      // the play camera eases it back
+function comboKick(s = .08) { hitStop = Math.max(hitStop, s); if (!cine.active) { cam.fov += 5; cam.updateProjectionMatrix(); } }      // the play camera eases it back
+// ---- what a blow sounds and feels like, by the attacker's weapon (docs/ROUND8-WEAPONS.md section 4). The attacker is found by the id of the cast (fighter number x 1e6)
+const attackerOf = (e) => (e && e.id ? ctx.fighters.find((q) => q.num === Math.floor(e.id / 1e6)) : null);
+const w8Of = (f) => (f && WEAPONS[f.weapon] ? WEAPONS[f.weapon].w8 : 2);
+function swingSound(e, v) {
+  const f = e.kind === 'melee' ? attackerOf(e) : null, w = f && WEAPONS[f.weapon];
+  if (w && !(MELEE[e.pow - 1] && MELEE[e.pow - 1].kick)) sfx.play(w.sfx, v * .7, swingRate(f.comboN | 0)); else sfx.play(e.pow >= 2 ? 'throw' : 'swing', v * .7, e.kind === 'melee' && f ? swingRate(f.comboN | 0) : 1);
+}
+function hitSound(e, v) {
+  const f = e.kind === 'melee' ? attackerOf(e) : null, w = f && WEAPONS[f.weapon];
+  sfx.play(w && w.w8 === 3 ? 'heavy' : 'hit', v, e.kind === 'melee' ? swingRate((e.cn | 0) + 1) : 1);
+  if (w && (w.sfx === 'blade' || w.sfx === 'pierce')) sfx.play('clang', v * .3, swingRate((e.cn | 0) + 2));
+}
+// my own landed blow: a hit-stop (the models' animation only) and a shake that grow with the weapon's weight and a finisher; a finisher also kicks the camera
+function meleeFeel(e) {
+  const fin = ender(e.pow - 1), w8 = w8Of(ctx.me);
+  const s = hitStopFor(w8, fin, e.cn | 0);
+  if (fin) comboKick(s); else hitStop = Math.max(hitStop, s);
+  ctx.fx && ctx.fx.addShake(shakeFor(w8, fin) * .5);
+}
 // optional clips: /assets/cine/index.json (the server answers {} when there is none) names win-<el> and rage-<el>
 let clips = null;
 fetch('/assets/cine/index.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => { clips = j && typeof j === 'object' ? j : null; }).catch(() => {});
@@ -559,7 +579,7 @@ const frame = () => {
     if (ctx.spells) {
       for (const e of ctx.spells.events) {
         const d = Math.hypot((e.x ?? 0) - cam.position.x, (e.z ?? 0) - cam.position.z), v = Math.max(.08, 1 - d / 45);
-        if (e.type === 'cast') sfx.play(e.pow >= 2 ? 'throw' : 'swing', v * .7); else if (e.type === 'impact') sfx.play('thud', v * .6); else if (e.type === 'hit') { sfx.play('hit', v); if (me && e.id && Math.floor(e.id / 1e6) === me.num && e.what !== 'pass') { hud.hitMarker(false); me.gainUlt && me.gainUlt(e.pow >= 3 ? 14 : e.pow === 2 ? 8 : 4); if (e.kind === 'melee' && ender(e.pow - 1)) comboKick(); } }
+        if (e.type === 'cast') swingSound(e, v); else if (e.type === 'impact') sfx.play('thud', v * .6); else if (e.type === 'hit') { hitSound(e, v); if (me && e.id && Math.floor(e.id / 1e6) === me.num && e.what !== 'pass') { hud.hitMarker(false); me.gainUlt && me.gainUlt(e.pow >= 3 ? 14 : e.pow === 2 ? 8 : 4); if (e.kind === 'melee') meleeFeel(e); } }
         else if (e.type === 'clash' || e.type === 'react' || e.type === 'reflect') sfx.play('zap', v); else if (e.type === 'break') sfx.play('heavy', v * .8);
       }
     }

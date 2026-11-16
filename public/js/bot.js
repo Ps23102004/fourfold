@@ -1,6 +1,7 @@
 // Visibility-limited arena AI. The bot only writes the same input record a human controller uses.
 // All scratch state is captured once in createBot; update() allocates no objects or arrays.
 import { COMBOS, EL, FIN_HP, MELEE, MELEE_EL, shotStats } from './elements.js';
+import { reachOf, validWeapon } from './weapons.js';      // a bot reads its weapon's reach like the controller does (ROUND8)
 import { GRAVITY, raycast } from './physics.js';
 import { ballistic } from './spells.js';
 
@@ -140,7 +141,7 @@ export function createBot(ctx, f, skill) {
   }
 
   function resetButtons() {
-    inp.jump = false; inp.dash = false; inp.primary = false; inp.heavy = false;
+    inp.jump = false; inp.dash = false; inp.primary = false; inp.heavy = false; inp.kick = false;
     inp.shape = false; inp.move = false; inp.special = false; inp.ult = false;
     inp.t1 = false; inp.t2 = false; inp.t3 = false; inp.t4 = false; inp.grab = false;
     inp.guard = false; inp.rage = false; inp.emote = false; inp.emoteN = -1;
@@ -898,7 +899,7 @@ export function createBot(ctx, f, skill) {
     if (wrathKite()) { meleeT = 0; return; }
     if (f.hp < 40 && (target.status.mantle > 0 || target.status.mirror > 0)) { meleeT = 0; return; }
     const impaired = impairedTarget(), lowFocus = f.focus < reserve + EL[f.el].heavy.cost;
-    const reach = (MELEE_EL[f.el] && MELEE_EL[f.el].reach) || 2.2;
+    const reach = reachOf(f.el, f.weapon, 0);      // the weapon's reach (no weapon: the deva's)
     let wants = false;
     if (skill === 0) wants = distance < reach + .05;
     else if (f.el === 'fire') wants = distance < 6.2 && (advanced || impaired || f.status.blaze > 0 || lowFocus);
@@ -1086,6 +1087,10 @@ export function createBot(ctx, f, skill) {
     if (!n || comboCooldown > 0) return;
     const st = target.status, d = Math.hypot(target.b.x - f.b.x, target.b.z - f.b.z);
     if (d > 3.2 || (f.hp < 40 && (st.mantle > 0 || st.mirror > 0))) return;
+    if (f.weapon && skill >= 1 && d < 2.6) {      // armed bots also finish a string with a kick (ROUND8 section 2): the Sweep under a guard, else the Roundhouse / Axe Kick now and then
+      const kr = COMBOS.find((c) => c.ctx === 'ground' && c.seq.length === n + 1 && c.seq[n] === 'K' && c.seq.slice(0, n) === 'L'.repeat(n));
+      if (kr && Math.random() < (kr.id === 'sweep' && st.guard > 0 ? .5 : skill >= 2 ? .2 : .1)) { comboRow = kr; comboTarget = target; comboN = comboI = comboPhase = 0; comboWait = 0; comboQueue[comboN++] = 'K'; return; }
+    }
     let row = null;
     for (let i = 0; i < COMBOS.length; i++) { const c = COMBOS[i]; if (c.ctx === 'ground' && c.seq.length === n + 1 && c.seq[n] === 'H' && c.seq.indexOf('H') === n) { row = c; break; } }
     if (!row) return;
@@ -1144,7 +1149,7 @@ export function createBot(ctx, f, skill) {
     if (comboI >= comboN) { comboRow = null; if (!followStage) comboTarget = null; comboCooldown = .35; return false; }
     const tok = comboQueue[comboI];
     if (!comboPhase) {
-      if (tok === 'L') inp.primary = true; else inp.heavy = true;
+      if (tok === 'L') inp.primary = true; else if (tok === 'K') inp.kick = true; else inp.heavy = true;
       comboPhase = 1; return true;
     }
     comboPhase = 0; comboI++; comboWait = tok === 'L' ? .06 : 0;      // release is the H token; queue the next edge while the prior blow is safely inside its windup
@@ -1259,7 +1264,7 @@ export function createBot(ctx, f, skill) {
     const impaired = impairedTarget();
     const advanced = Math.random() < ADVANCED[skill];
     const attackHold = f.hp < 40 && (target.status.mantle > 0 || target.status.mirror > 0);
-    const meleeReach = (MELEE_EL[f.el] && MELEE_EL[f.el].reach) || 2.2;
+    const meleeReach = reachOf(f.el, f.weapon, 0);
 
     if (healStayT > 0) { primaryPlan = hasLos && distance < 22; return; }
     const rs = f.status, rageNeed = EL[f.el].rage && EL[f.el].rage.need || 100, foes15 = countFoes(f.b.x, f.b.z, 13);      // 15 m in the brief; 13 keeps a foe that steps away during the press inside it
@@ -1393,7 +1398,7 @@ export function createBot(ctx, f, skill) {
     reflexQ = best;
     const free = (f.act === 'idle' || f.act === 'guard') && f.cds.primary <= 0;
     const tough = best.act === 'ram' || best.status.armor > 0 || best.status.rage > 0;
-    const myReach = ((MELEE_EL[f.el] && MELEE_EL[f.el].reach) || 2.2) + .1;
+    const myReach = reachOf(f.el, f.weapon, 0) + .1;
     if (best.act === 'grab') return free && rem > .1 && bd < myReach ? 2 : 3;
     if (free && jabStaggers && !tough && rem > .12 && bd < myReach) return 2;
     if (best.act === 'breaker') return 3;

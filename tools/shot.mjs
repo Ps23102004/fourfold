@@ -49,6 +49,19 @@ if (process.argv[1] && /[\\/]shot\.mjs$/.test(process.argv[1])) {
         await page.keyboard.down('KeyJ'); await step(.14); await shot(`w-${el}-${w}-swing`); await page.keyboard.up('KeyJ'); await step(.8);
       }
     },
+    // the kicks and a combo: a still bot 2 m ahead; frames at the contact of each blow
+    kicks: async ({ page, shot, step }) => {
+      await page.evaluate(() => { window.ff.bots[0].brain.update = () => {}; const ff = window.ff, f = ff.me; f.respawn(ff.arena.spawns[0]); ff.camSet(f.yaw + Math.PI + .6, -.1, 3.4); });
+      const place = () => page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; b.b.x = f.b.x + Math.sin(f.yaw) * 1.9; b.b.z = f.b.z + Math.cos(f.yaw) * 1.9; b.b.y = f.b.y; b.hp = 100; b.b.vx = b.b.vz = 0; });
+      const tap = async (key, hold = .06) => { await page.keyboard.down(key); await step(hold); await page.keyboard.up(key); };
+      await step(.5); await place();
+      await tap('KeyX'); await step(.13); await shot('kick-front'); await step(1);
+      await place(); await tap('KeyJ'); await step(.12); await tap('KeyX'); await step(.14); await shot('kick-sweep'); await step(1.2);
+      await place(); await tap('KeyJ'); await step(.1); await tap('KeyJ'); await step(.1); await tap('KeyX'); await step(.16); await shot('kick-round'); await step(1.2);
+      await place(); await tap('KeyJ'); await step(.1); await tap('KeyJ'); await step(.1); await tap('KeyJ'); await step(.1); await tap('KeyX'); await step(.2); await shot('kick-axe'); await step(1.2);
+      await place(); await tap('KeyX'); await step(.1); await tap('KeyX'); await step(.14); await shot('kick-side'); await step(1);
+      await place(); await page.keyboard.down('KeyJ'); for (let i = 0; i < 5; i++) { await step(.25); await place(); } await shot('mash-held'); await page.keyboard.up('KeyJ');
+    },
   };
-  await run(S[name] || S.basic, name === 'lobby' ? { hash: 'dev', lobby: true } : name === 'weapons' ? { hash: 'dev&auto=fire&bots=1&skill=0&q=low' } : {});
+  await run(S[name] || S.basic, name === 'lobby' ? { hash: 'dev', lobby: true } : (name === 'weapons' || name === 'kicks') ? { hash: 'dev&auto=fire&bots=1&skill=0&q=low' } : {});
 }

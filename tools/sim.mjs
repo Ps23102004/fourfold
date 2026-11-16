@@ -17,7 +17,7 @@ import { COMBOS, EL, MELEE } from '../public/js/elements.js';
 
 const DT = 1 / 60;
 const SLOT_NAMES = ['primary', 'heavy', 'shape', 'move', 'special', 'ult', 't1', 't2', 't3', 't4'];
-const BUTTONS = ['jump', 'dash', 'primary', 'heavy', 'shape', 'move', 'special', 'ult', 't1', 't2', 't3', 't4', 'grab', 'guard', 'rage', 'emote'];
+const BUTTONS = ['jump', 'dash', 'primary', 'kick', 'heavy', 'shape', 'move', 'special', 'ult', 't1', 't2', 't3', 't4', 'grab', 'guard', 'rage', 'emote'];
 const IDLE_LIMIT = 1.5;      // a free bot with a living foe that neither moves nor presses anything for this long is "idle"
 const COMBO_K = new Array(MELEE.length).fill(null);
 for (let i = 0; i < COMBOS.length; i++) COMBO_K[COMBOS[i].k] = COMBOS[i];
@@ -216,6 +216,7 @@ export function runMatch(options = {}) {
     for (let i = 0; i < els.length; i++) {
       assert.ok(EL[els[i]], `unknown element ${els[i]}`);
       const q = newFighter({ id: `bot${i}`, num: 6 + i, name: `${els[i]}-${skills[i]}`, el: els[i], bot: true });
+      if (options.weapons && options.weapons[i]) q.weapon = options.weapons[i];      // ROUND8: a weapon per fighter (null / omitted: none, the tuned baseline)
       ctx.fighters.push(q); attachController(ctx, q);
       const originalHurt = q.hurt;
       q.hurt = (dmg, kx, ky, kz, info = {}) => {

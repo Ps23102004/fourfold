@@ -30,8 +30,10 @@ const SLOT_LBL = { primary: 'Strike', heavy: 'Heavy', shape: 'Shape', move: 'Mov
 const RIDER = { fire: 'Every blow burns; the finisher burns longer.', water: 'Every blow soaks; the finisher soaks twice.',
   earth: 'The finisher stuns.', wind: 'The finisher launches high.',
   storm: 'The vajra swings as a mace; lightning on a soaked or chilled foe hits 40% harder.', shade: 'The danda is a staff; a marked foe takes 20% more from everything.' };
-const BLOW_K = { chain: [0, 1, 2, 3], dive: [4], lunge: [5], palm: [10] };      // a Heavy tap in reach opens the H string (player.js COMBO_TABLE 'H': the Smash), not the old power palm      // MELEE indices of the shared moves
+const BLOW_K = { chain: [0, 1, 2, 3], dive: [4], lunge: [5], palm: [10], kick: [16] };      // a Heavy tap in reach opens the H string (player.js COMBO_TABLE 'H': the Smash), not the old power palm      // MELEE indices of the shared moves
 const SHARED = [
+  { id: 'weapon', isNew: 1, k: [['B in the warm-up'], ['B in the warm-up']], name: 'Weapon', desc: () => '' },
+  { id: 'kick', isNew: 1, k: [['X', 'mouse back'], ['Share']], name: 'Kick', n: '7 dmg', desc: () => 'A kick with the foot, never the weapon, free of focus. Chain it: after one blow a Sweep, after two a Roundhouse, after three an Axe Kick; two kicks make a Side Kick.' },
   { id: 'chain', k: [['LMB', 'J'], ['R2']], name: 'Martial chain', n: '8 · 9 · 11 · 13 dmg', desc: el => 'Strike with a foe in reach: jab, cross, spin kick, rising finisher. ' + riderOf(el) },
   { id: 'dive', isNew: 1, k: [['LMB', 'J'], ['R2']], pre: 'airborne', name: 'Dive kick', n: '12 dmg', desc: () => 'Strike in the air with a foe below or ahead: spikes him down and bounces you up.' },
   { id: 'lunge', isNew: 1, k: [['Shift', 'J'], ['\u25CB', 'R2']], name: 'Lunge', n: '12 dmg', desc: () => 'Strike right after a dash: you lunge into the blow.' },
@@ -75,7 +77,7 @@ const FIN0 = { fire: ['Agni Pariksha', 'The trial by fire: a pillar of sacrifici
   shade: ['Yama Pasha', 'The noose, one sharp pull, and the soul drawn out along the rope into your palm.'] };
 const SIGN0 = { fire: 'Yajna', water: 'Makara', earth: 'Vasundhara', wind: 'Pavana', storm: 'Indradhanush', shade: 'Dharma Tula' };
 const EMOTE0 = ['Pranam', 'Dhyana', 'Shankha'];
-const TOK = { L: [['LMB'], ['R2']], H: [['RMB'], ['L2']], D: [['Shift'], ['○']] };   // combo string tokens -> keys
+const TOK = { L: [['LMB'], ['R2']], H: [['RMB'], ['L2']], D: [['Shift'], ['○']], K: [['X'], ['Share']] };   // combo string tokens -> keys
 const FIN_R = 6;                                            // the finisher prompt shows over finishable foes this close
 const TEAM_COL = ['#f0b64e', '#7fb0ff'];                    // Sun and Moon in teams mode
 const TEAM_NAME = ['Sun', 'Moon'];
@@ -1210,7 +1212,14 @@ export function createHud(ctx) {
     const g = kit(el, 'grab'), fl = kit(el, 'fly');
     for (let i = 0; i < SHARED.length; i++) {
       const m = SHARED[i], R = sharedRows[i];
-      if (m.id === 'grab') {
+      if (m.id === 'weapon') {
+        const pl = ctx.me, wid = pl && pl.el === el && pl.weapon ? pl.weapon : weaponOf(el), w = infoOf(el, wid), W = kitOf(el)[0] === wid;
+        if (w) {
+          txt(R.b, 'Weapon \u00b7 ' + w.name + (W ? ' \u2605' : ''));
+          txt(R.d, w.desc + ' The element rides every blow; the weapon changes the speed, the reach and the finisher. Kicks are the foot\'s, not the weapon\'s.');
+          txt(R.n, 'damage x' + num(w.dmg) + ' \u00b7 time x' + num(w.spd) + ' \u00b7 reach ' + (w.reach >= 0 ? '+' : '') + num(w.reach) + ' m' + (w.bow ? ' \u00b7 arrows x' + num(w.bow.dmg) : ''));
+        } else { txt(R.b, 'Weapon'); txt(R.d, ''); txt(R.n, ''); }
+      } else if (m.id === 'grab') {
         txt(R.b, 'Grab and throw · ' + str(g.name, '–'));
         txt(R.d, str(g.desc, 'Grab a foe in reach.') + ' G or Strike throws. It beats a guard; a blow of 8 or more breaks the hold.');
         txt(R.n, Number.isFinite(g.dmg) ? num(g.dmg) + ' dmg' : '');
