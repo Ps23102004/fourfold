@@ -95,6 +95,8 @@ Choose it in the lobby or in the pause menu (Esc). The browser asks for the micr
 | Dash (2 charges, brief invulnerability) | Shift | Circle |
 | Strike: ranged string; a 4-blow martial chain when the enemy is in reach | Left mouse or J | R2 |
 | Heavy: hold to charge (3 sizes); a tap in reach is the Smash | Right mouse or K | L2 |
+| **Kick** (free of focus; chains with Strike, see Combos) | X or the mouse's back button | Share |
+| **Change weapon** (warm-up only; the lobby picks it first) | B | |
 | Shape: build with your element where you aim | Q | L1 |
 | Move skill | E | R1 |
 | Special | F | Square |
@@ -106,7 +108,7 @@ Choose it in the lobby or in the pause menu (Esc). The browser asks for the micr
 | **Finisher** (a foe at 20 health or less, in reach) | G | L3 |
 | Emote wheel: hold, pick with a direction or 1 to 4 | T | Touchpad |
 | **Move list** (every move of your deva) | M | |
-| Scoreboard / menu (graphics quality is in the menu) | Tab / Esc | Share / Options |
+| Scoreboard / menu (graphics quality is in the menu) | Tab / Esc | Options (the menu; Share is now Kick, so the pad has no scoreboard key) |
 | Match settings (host only): arena, mode, AI fighters, AI skill | H | from the menu |
 
 Jump at a ledge and keep pushing toward it to climb onto it (walls you built included).
@@ -117,13 +119,17 @@ In the warm-up (before the host starts the match) the ultimate and wrath meters 
 
 ### Combos
 
-Strike is **L**, a tap of Heavy is **H**. Strings run when a foe is in reach.
+Strike is **L**, a tap of Heavy is **H**, Kick is **K**. Strings run when a foe is in reach, or within about 1.6 m beyond it (*strike assist*: the first blow steps in, so mashing Strike from a few metres away makes a string instead of a row of bolts).
 
 | String | Move |
 |---|---|
 | L L L L | the chain: jab, cross, spin kick, rising finisher |
 | L H | Breaker: breaks a guard |
 | L L H | Launcher: throws the foe up; jump to follow |
+| L K | Sweep: a low kick that knocks down and slips under a guard |
+| L L K | Roundhouse: throws the foe far |
+| L L L K | Axe Kick: a finisher that stuns |
+| K / K K | Front Kick / Side Kick |
 | L L L H | the deva's signature ender (Agneya Burst, Tidal Crash, Mountain Fall, Hundred Palms, Vajra Verdict, Sentence) |
 | H H | Double Smash |
 | mash L after L L L | Flurry: every press adds a blow |
@@ -132,6 +138,21 @@ Strike is **L**, a tap of Heavy is **H**. Strings run when a foe is in reach.
 | Dash, then H | Ram |
 
 The counter shows the hits of a combo; long combos do less per hit and the victim bursts free after ten.
+
+### Weapons
+
+Every deva carries one of two or three Hindu weapons, chosen on the deva screen (remembered per deva; **B** swaps in the warm-up). The first is the signature. The deva's element rides every blow, so the same khanda burns in Agni's hand and shocks in Indra's. A weapon changes blow speed, reach, push and the finisher; none is better at raw damage per second (damage and blow time scale together).
+
+| Deva | Weapons (first = signature) |
+|---|---|
+| Agni | Shakti (spear), Khanda (sword), Dhanush-baan (bow) |
+| Varuna | Pasha (noose), Shamsher (curved sabre), Trishul (trident) |
+| Bhumi Devi | Gada (mace), Parashu (axe), Trishul |
+| Vayu | Chakra (discus), Dhanush-baan, Shamsher |
+| Indra | Vajra, Indradhanush (the rainbow bow), Khanda |
+| Yama | Danda, Kaladanda (the mace), Pasha |
+
+Gada and Parashu are slow and break guards, Shamsher is the mash weapon (a ten-blow Flurry), Shakti and Pasha reach furthest, Chakra cuts all round on its finisher, the bow shoots stronger arrows and fights worse up close. Kicks are the foot's and are never changed by the weapon. Design and numbers: `docs/ROUND8-WEAPONS.md`.
 
 ### Wrath
 
@@ -222,6 +243,9 @@ public/index.html      page, lobby and HUD markup
 public/js/main.js      game loop, camera, networking glue
 public/js/player.js    fighter controller (movement, combat, statuses, combos, wrath, finishers)
 public/js/combo.js     combo string matcher
+public/js/weapons.js   the weapons: table, kits, effBlow (shared by the controller, the victim's client and the bots)
+public/js/weapons-mesh.js  the weapon bodies, built in code
+public/js/feel.js      hit-stop, shake and sound pitch by weapon weight
 public/js/cine.js      cinematic camera for finishers and the awakening
 public/js/fighter.js   animated deva models and the animation system
 public/js/heroskin.js  faces, skin shading, body markings, outline
@@ -246,6 +270,8 @@ docs/DESIGN.md         game design
 docs/MOVES.md          every move, the grab and flight rules, the module contract
 docs/ROUND3.md         Indra and Yama, the five arenas, effects and tilt rules
 docs/ROUND4.md         combos, wrath, finishers, emotes, destruction, six fighters, mounts
+docs/ROUND7-MODES.md   game types, scoring, health lotus
+docs/ROUND8-WEAPONS.md weapons, kicks, strike assist, mash combos
 docs/CONTRACT.md       module interfaces
 docs/DEV_NOTEBOOK.md   developer notebook (iterations)
 docs/concepts/         concept art for the devas and the arena
@@ -260,6 +286,8 @@ npm test
 runs every headless suite in `tools/` (`test-*.mjs` and `hud-check.mjs`): spells, match rules (game types, lives, kill and time limits, scoring: `test-match.mjs`, `test-rules.mjs`), health regeneration and the lotus (`test-lotus.mjs`), every arena, bots (about 1,600 matches: the AI levels against a stand-in person, gang-up fairness, no idle or stuck bots), multiplayer server (`test-net.mjs`: rooms kept apart, host hand-over, room size, rate limits, room clean-up; `test-server.mjs`), exposure, voice, input and the HUD. One suite alone: `node tools/test-net.mjs`; `node tools/test-bots.mjs --quick` for a short bot run.
 
 `node tools/e2e-multiplayer.mjs` (needs Chrome and Playwright) opens two real pages in one private room and checks that they see each other, that movement syncs and that a dropped connection comes back as the same fighter.
+
+`node tools/balance-weapons.mjs` plays mirror duels of each deva with each of its weapons (target: no weapon under 35% or over 65%); `node tools/mash.mjs fire` shows what comes out when Strike is mashed at a still foe, by distance; `node tools/shot.mjs <lobby|weapons|kicks>` drives the real game in headless Chrome for screenshots.
 
 `node tools/balance.mjs` plays bot-against-bot matches and prints the win rate of each element against each other.
 

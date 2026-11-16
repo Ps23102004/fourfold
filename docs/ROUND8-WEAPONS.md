@@ -203,5 +203,5 @@ Sol (GPT-6.1) reviewed sections 1 to 8 against the code; the findings that were 
 10. **Phase order** (shippable pieces, measured): A strike assist + `tools/mash.mjs` (the measurement, before/after) -> B `weapons.js` + `effBlow` + selection +
     network + one weapon mesh pipeline + all stats -> C remaining meshes -> D kicks -> E effects -> F bots -> G move list -> H docs. Controller and network tests
     ship in the phase that changes the behaviour.
-11. **Noose minimum range** 0.6 m (no hit closer than that); the spear has none. Guard break per hit on the mace (0.20) and axe (0.30) applies only to a foe
+11. **Noose minimum range** 1.0 m (fighters touch at 0.8 m, so a 0.6 m dead zone could never matter; no hit closer than that); the spear has none. Guard break per hit on the mace (0.20) and axe (0.30) applies only to a foe
     that is guarding (as `breakGuard` does today), not as a stun.

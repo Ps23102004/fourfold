@@ -39,6 +39,8 @@ const angleDelta = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 // cannot get round). Cells of 1.5 m hold the top ground height; a link joins two neighbours when the step up is at most 1.2 m
 // (a jump and the mantle), the drop at most 4 m, and nothing stands between them at chest height. Built once per arena on first
 // need (about 4k ground probes and 30k short rays), shared by every bot; destructible props count as obstacles.
+// the kick that ends a string of n light blows (ROUND8 section 2): Sweep after 1, Roundhouse after 2, Axe Kick after 3 (found once, not per frame)
+const KICK_END = [null, 'LK', 'LLK', 'LLLK'].map((seq) => (seq ? COMBOS.find((c) => c.ctx === 'ground' && c.seq === seq) || null : null));
 const NAV = new WeakMap(), NAV_DX = [1, 1, 0, -1, -1, -1, 0, 1], NAV_DZ = [0, 1, 1, 1, 0, -1, -1, -1], NAV_CS = 1.5;
 const navRay = { dist: 0, x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, c: null };
 export function navFor(arena) {      // exported for tools/sim.mjs: the stand-in for a person walks round walls on the same map
@@ -1088,7 +1090,7 @@ export function createBot(ctx, f, skill) {
     const st = target.status, d = Math.hypot(target.b.x - f.b.x, target.b.z - f.b.z);
     if (d > 3.2 || (f.hp < 40 && (st.mantle > 0 || st.mirror > 0))) return;
     if (f.weapon && skill >= 1 && d < 2.6) {      // armed bots also finish a string with a kick (ROUND8 section 2): the Sweep under a guard, else the Roundhouse / Axe Kick now and then
-      const kr = COMBOS.find((c) => c.ctx === 'ground' && c.seq.length === n + 1 && c.seq[n] === 'K' && c.seq.slice(0, n) === 'L'.repeat(n));
+      const kr = KICK_END[n];
       if (kr && Math.random() < (kr.id === 'sweep' && st.guard > 0 ? .5 : skill >= 2 ? .2 : .1)) { comboRow = kr; comboTarget = target; comboN = comboI = comboPhase = 0; comboWait = 0; comboQueue[comboN++] = 'K'; return; }
     }
     let row = null;

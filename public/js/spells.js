@@ -625,6 +625,7 @@ export function createSpells(ctx) {
   const SIG_WAVE = { arc: 180, dy: 2 };
   function sigIn(e, S, b, arc = SIGM.arc, min = 0) {
     if (!(S.radius > 0)) return inBlow(e, SIGM, b, arc, min);
+    if (min && Math.hypot(b.x - e.x, b.z - e.z) < min) return false;      // the noose's dead zone applies to the wave too
     const r = e.reach; e.reach = Math.max(r, S.radius); const ok = inBlow(e, SIG_WAVE, b); e.reach = r; return ok;
   }
   function doMelee(e) {
@@ -726,7 +727,7 @@ export function createSpells(ctx) {
   function propsMelee(e, M, S, dmg, B) {
     const L = propList(); if (!L) return;
     for (let i = 0; i < L.length; i++) {
-      const p = L[i]; if (!p || p.broken || !(S ? sigIn(e, S, p, B.arc) : inBlow(e, M, p, B.arc))) continue;
+      const p = L[i]; if (!p || p.broken || !(S ? sigIn(e, S, p, B.arc, B.min) : inBlow(e, M, p, B.arc, B.min))) continue;
       propHit(i, p, dmg, e.el, p.x - e.dx * (p.r || 0.5), e.y + 1.2, p.z - e.dz * (p.r || 0.5), e.dx, e.dz);
     }
   }

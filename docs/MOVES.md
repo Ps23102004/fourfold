@@ -198,3 +198,10 @@ the melee chain, grab and (fire, wind) flight; the simulator knows the new input
 Bot duels showed Earth winning 70-80% and Wind 26%: Earth's melee rider, Stone Skin and Wind's weak melee were the
 cause. Numbers above are the retuned ones (Earth melee x1.1, Stone Skin a third less damage and cd 20, Wind melee x1,
 Blade Fan 9, Sky Toss 14, Air Slashes 6/9). Hard-skill bot duels now sit between 40% and 57% per element.
+
+## 12. Round 8 (2026-11-16): weapons and kicks
+Weapons, kicks, strike assist and the new strings are specified in `docs/ROUND8-WEAPONS.md`. In this file's terms: `SLOTS` is unchanged; the input struct gains
+`kick` (X, the mouse's back button, the pad's Share); `MELEE` gains k 16 to 20 (Front Kick, Sweep, Roundhouse, Axe Kick, Side Kick), `COMBOS` gains the K strings
+(`K`, `LK`, `LLK`, `LLLK`, `KK`); acts `kfront ksweep kaxe kside` (the Roundhouse reuses `mkick`). Fighter records gain `weapon` (an id of the deva's kit or null),
+carried by `join`, `pick`, `joined`, `welcome` and the bots' snapshots; a blow's damage, push, reach and riders come from `weapons.js effBlow(el, weapon, k)`, read from the
+caster's own record on every client (a cast carries no weapon id). `begin('primary', 2, k)` with `k >= 16` costs no focus.

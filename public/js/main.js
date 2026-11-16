@@ -122,6 +122,7 @@ async function giveModel(f) {
   // its shaders compile in the background before it is shown (else the first frame with it froze compiling them)
   if (tok === f.modelTok && ctx.fighters.includes(f)) await pipe.precompile(m.group).catch(() => {});
   if (tok !== f.modelTok || f.el !== el || !ctx.fighters.includes(f)) { m.dispose(); return; }      // changed again or left while loading
+  if (m.setWeapon) m.setWeapon(f.weapon);      // the weapon may have changed while the model loaded
   const old = f.model; if (old) old.dispose(); f.model = m; scene.add(m.group);
 }
 function addFighter(info, local) {
@@ -303,7 +304,7 @@ net.on('pick', (id, el, color, weapon) => {
   const f = ctx.fighters.find((q) => q.id === id); if (!f || !EL[el]) return;
   const w = validWeapon(el, weapon) || defaultWeapon(el), same = f.el === el;
   f.el = el; f.color = color; f.weapon = w;      // the caster's own record is what every client reads a blow's weapon from (spells.js doMelee)
-  if (same && f.model && f.model.setWeapon) f.model.setWeapon(w); else giveModel(f);
+  if (same && f.model && f.model.setWeapon) { f.model.setWeapon(w); if (f.model.setColor) f.model.setColor(color); } else giveModel(f);      // a same-deva pick keeps the model: weapon and colour only
 });
 net.on('emblem', (id, data) => { const f = ctx.fighters.find((q) => q.id === id); if (f) setEmblem(f, data); });
 net.on('full', () => { if (!lobbyOn) showLobby(); hud.lobbyMsg ? hud.lobbyMsg('The court is full (' + (net.cap || 6) + ' fighters). Ask the host to make room, or try again in a moment.') : 0; });
