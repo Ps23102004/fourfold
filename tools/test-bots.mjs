@@ -549,11 +549,13 @@ for (let i = 0; i < 8; i++) {
   mergeCounts(round4Coverage, r.counts); mergeCounts(round4Counts, r.counts);
 }
 console.log('          cast landed');
-for (const row of COMBOS) {
+// the round 8 kick rows are finishers of ARMED bots only (the sim's bots carry no weapon, the tuned baseline); tools/test-weapon-play.mjs checks that armed bots cast them
+const KICK_ROWS = new Set(['kick', 'sweep', 'round', 'axe', 'side']);
+for (const row of COMBOS.filter((c) => !KICK_ROWS.has(c.id))) {
   const cast = round4Coverage[`s2.combo.cast.${row.id}`] || 0, landed = round4Coverage[`s2.combo.${row.id}`] || 0;
   console.log(`${row.id.padEnd(9)} ${String(cast).padStart(4)} ${String(landed).padStart(6)}`);
 }
-for (const row of COMBOS) {      // asserted after the whole table is printed
+for (const row of COMBOS.filter((c) => !KICK_ROWS.has(c.id))) {      // asserted after the whole table is printed
   const cast = round4Coverage[`s2.combo.cast.${row.id}`] || 0, landed = round4Coverage[`s2.combo.${row.id}`] || 0;
   assert.ok(cast >= 3, `${row.id} was cast only ${cast} times by skill-2 bots`);
   assert.ok(landed >= 1, `${row.id} never landed for a skill-2 bot`);

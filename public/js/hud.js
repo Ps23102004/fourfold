@@ -5,6 +5,7 @@
 import { Vector3 } from 'three';
 import { createMenuCam } from './menu.js';
 import { kitOf, infoOf, defaultWeapon, validWeapon } from './weapons.js';
+import { clamp01 } from './wmath.js';
 import { GAME_TYPES, canTeams, isDeathmatch, livesFor, rankEntries, teamTotals } from './rules.js';
 
 // Fallbacks only: every name, colour and kit below is read from elements.js first (EL[el].name, .color, .deva, .tag, .rider),
@@ -230,7 +231,7 @@ export function createHud(ctx) {
     if (!quiet) emitPick();
   }
   // the weapon row (docs/ROUND8-WEAPONS.md section 5): the deva's two or three weapons as cards with a speed / power / reach strip; the first is the signature
-  const bar = (v) => Math.max(8, Math.min(100, Math.round(v * 100))) + '%';
+  const bar = (v) => Math.max(8, Math.round(clamp01(v) * 100)) + '%';
   function renderWeapons() {
     if (!lWeapons || !lWeapons.appendChild) return;
     const kit = kitOf(sel.el), cur = weaponOf(sel.el);

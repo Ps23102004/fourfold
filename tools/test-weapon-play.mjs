@@ -23,4 +23,18 @@ const run = (o) => mash({ secs: 6, hz: 6, ...o });
   ok(bow.shots > 0 && none.shots > 0 && bow.dealt > none.dealt * 1.02, `arrows hit harder per second than bolts: ${bow.dealt.toFixed(0)} vs ${none.dealt.toFixed(0)} (${bow.shots} vs ${none.shots} shots)`);
   ok(bow.shots <= none.shots, `and are drawn no faster (${bow.shots} <= ${none.shots} shots)`);
 }
+{
+  // armed bots (the sim's bots are unarmed unless given weapons) finish strings with kicks and keep fighting normally
+  const { prepareArena, runMatch } = await import('./sim.mjs'); const { ELEMENTS } = await import('../public/js/elements.js'); const { defaultWeapon, kitOf } = await import('../public/js/weapons.js');
+  let kicks = 0, blows = 0, ended = 0, total = 0;
+  for (let i = 0; i < 6; i++) {
+    const arena = i & 1 ? 'swarga' : 'mandir'; prepareArena(arena);
+    const weapons = ELEMENTS.map((el, j) => (i < 3 ? defaultWeapon(el) : kitOf(el)[(i + j) % kitOf(el).length]));
+    const r = runMatch({ arena, els: ELEMENTS, skills: [2, 2, 2, 2, 2, 2], weapons, mode: 'ffa', seed: 5150 + i * 977 });
+    for (const id of ['kick', 'sweep', 'round', 'axe', 'side']) kicks += r.counts['combo.cast.' + id] || 0;
+    blows += r.counts.melee || 0; total++; if (r.ended) ended++;
+  }
+  ok(kicks > 0, `armed skill-2 bots in six-fighter free-for-alls throw kicks (${kicks} in ${total} matches, ${blows} blows)`);
+  ok(ended === total, `and the matches still end (${ended}/${total})`);
+}
 console.log(`\nall weapon play checks passed (${n})`);

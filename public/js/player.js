@@ -7,6 +7,7 @@ import * as ELS from './elements.js';
 import { newInput, rumble } from './input.js';
 import { createCombo } from './combo.js';
 import { validWeapon, timeMul, reachAdd, flurryMax, bowOf, REACH_MIN } from './weapons.js';
+import { comboWindowLeft, bufferFull } from './wmath.js';
 
 const { EL, powOf, chargeOf } = ELS;
 export const RUN = 6.3, JUMP = 9.6, MAXHP = 100;
@@ -389,7 +390,7 @@ export function attachController(ctx, f) {
     if (slot === 'ult') { if (f.ult < 100) { tell('Ultimate not ready: ' + Math.floor(f.ult) + '%'); return false; } }
     if (slot === 'move' && a.self && a.self.charges ? moveCh <= 0 : f.cds[slot] > 0) { if (f.cds[slot] >= .5 && slot !== 'primary' && slot !== 'heavy') tell(label(slot) + ': cooling down ' + Math.ceil(f.cds[slot]) + ' s'); return false; }
     if (busyT > 0 || (forceK >= 0 && mq.length && !popQ)) {      // a blow pressed during a blow (or while others still wait) waits its turn (up to 3, in order) so fast strings are not lost; other presses buffer as before
-      if (forceK >= 0) { if (mq.length < 6) mq.push({ slot, pow, k: forceK, t: clock }); } else { buffer = slot; bufPow = pow; bufferT = 1.2; }      // kept through the blows still queued: a power pressed mid-string comes out when the string is over (1.2 s at most)
+      if (forceK >= 0) { if (!bufferFull(mq.length, 6)) mq.push({ slot, pow, k: forceK, t: clock }); } else { buffer = slot; bufPow = pow; bufferT = 1.2; }      // kept through the blows still queued: a power pressed mid-string comes out when the string is over (1.2 s at most)
       return false;
     }
     if (a.self && a.self.air === false && !b.onGround) { tell(label(slot) + ': land first'); return false; }
@@ -734,7 +735,7 @@ export function attachController(ctx, f) {
           if (inp.ult && !prev.ult) begin('ult');
           if (inp.t1 && !prev.t1) begin('t1'); if (inp.t2 && !prev.t2) begin('t2'); if (inp.t3 && !prev.t3) begin('t3'); if (inp.t4 && !prev.t4) begin('t4');
           if (inp.grab && !prev.grab && f.cds.grab <= 0 && busyT <= 0 && !pending && grabT <= 0) { finTgt = f.canFin; grabT = .18; busyT = .42; f.cds.grab = .8; setAct('grab', .18); ctx.sfx && ctx.sfx.play('swing', .6); }
-          while (mq.length && clock - mq[0].t > .8) mq.shift();      // pressed too long ago: dropped
+          while (mq.length && comboWindowLeft(clock, mq[0].t, .8) <= 0) mq.shift();      // pressed too long ago: dropped
           if (busyT <= 0 && !pending && mq.length) { const q = mq.shift(); popQ = true; begin(q.slot, q.pow, q.k); popQ = false; }
           else if (buffer && bufferT > 0 && busyT <= 0) { const s2 = buffer; buffer = ''; begin(s2, bufPow); }
           if (flurry > 0 && busyT <= 0 && !pending && !mq.length) {      // the Flurry plays its blows; when they are spent and the mash stopped (or is full): the rising finisher
