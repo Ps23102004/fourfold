@@ -40,7 +40,10 @@ const FLURRY = COMBOS.find((c) => c.id === 'flurry'), RAM = COMBOS.find((c) => c
 const ENDERS = new Set([3, 7, 8, 9, 11, 14, 15]);
 // the ground blows that continue a string: the blow before knocked the foe back (the Spin Kick sends him 1.5 m past reach), so
 // these step in after him (a short lunge) instead of swinging at the air. SLACK: how far past reach a string still follows.
-const FOLLOW = new Set([1, 2, 3, 7, 8, 9, 11]), SLACK = 2.8;      // blows that end a string: +wrath each
+const FOLLOW = new Set([1, 2, 3, 7, 8, 9, 11]), SLACK = 2.8;
+// strike assist (docs/ROUND8-WEAPONS.md section 3): a person mashing Strike stands 2.5 to 4 m from the foe, not inside the 2.2 m blow; a press with a foe within
+// reach + ASSIST in front starts a string and the blow steps in (the FOLLOW lunge). Bots aim exactly and keep their tuned ranges, so it is for people only.
+const ASSIST = 1.6;      // blows that end a string: +wrath each
 // wrath gains and the modifiers that live in the controller (ROUND4.md section 3); the awakening and the strikes are EL[el].rage / .wrath
 // warm-up practice (people only, never bots, never in a match): the ultimate and wrath meters refill and focus comes back
 // fast, so every power can be tried before the match starts. Per second.
@@ -179,7 +182,7 @@ export function attachController(ctx, f) {
     }
     if (flurry > 0 && FLURRY) { lastL = clock; cm.press('L', clock, false); flurry = Math.min(flurry + 1, fin(ELS.MELEE[FLURRY.k] && ELS.MELEE[FLURRY.k].max, 8)); return -3; }      // in a Flurry every press extends it, even with the foe knocked out of reach
     if (dashedT < .35 && foe(6.6, .6)) { cm.reset(); flurry = flPlayed = 0; return 5; }
-    if (!foe(blow(0).reach + (cm.seq() ? SLACK : 0))) { cm.reset(); flurry = flPlayed = 0; return -2; }      // a string in progress follows the knock-back (begin steps in)
+    if (!foe(blow(0).reach + Math.max(cm.seq() ? SLACK : 0, f.bot ? 0 : ASSIST))) { cm.reset(); flurry = flPlayed = 0; return -2; }      // a string in progress follows the knock-back (begin steps in)
     const was = cm.seq(), r = cm.press('L', clock, false); lastL = clock;
     if (FLURRY && (flurry > 0 || ((was === 'LLL' || was === 'LLLL') && cm.mash(clock) >= fin(FLURRY.mash, 3)))) {
       // mash after L L L: the Flurry. Each press adds one blow (up to MELEE max), played as fast as the blows go; then the rising finisher
@@ -384,7 +387,8 @@ export function attachController(ctx, f) {
       const B = blow(k); pendT = B.windup; busyT = B.windup + B.recover;
       const ram = RAM && k === RAM.k; if (ram) superT = B.windup + .4;      // the Ram is armoured: no stagger, no push while it runs
       if ((k === 5 || ram) && !(st.root > 0)) { const e = foe(6.6, .6), go = e ? clamp(Math.hypot(e.b.x - b.x, e.b.z - b.z) - 1.1, 0, 4) : 0; if (go > .3) { startSelf({ type: 'lunge', speed: 18, dur: go / 18, act: B.act }); f.wind = go / 18 + B.windup; if (ram) superT += go / 18; return true; } }
-      if (FOLLOW.has(k) && b.onGround && !(st.root > 0)) { const e = foe(B.reach + SLACK, .55), d = e ? Math.hypot(e.b.x - b.x, e.b.z - b.z) : 0; if (d > B.reach - .5) { const go = clamp(d - 1.2, 0, SLACK + 1); startSelf({ type: 'lunge', speed: 16, dur: go / 16, act: B.act }); f.wind = go / 16 + B.windup; return true; } }      // after him
+      const opener = (k === 0 || k === 10) && !f.bot;      // the first blow of a string steps in only from beyond its reach (strike assist); inside it, nothing changes
+      if ((FOLLOW.has(k) || opener) && b.onGround && !(st.root > 0)) { const e = foe(B.reach + SLACK, .55), d = e ? Math.hypot(e.b.x - b.x, e.b.z - b.z) : 0; if (d > B.reach - (opener ? 0 : .5)) { const go = clamp(d - 1.2, 0, SLACK + 1); startSelf({ type: 'lunge', speed: 16, dur: go / 16, act: B.act }); f.wind = go / 16 + B.windup; return true; } }      // after him
       if (k === 4) { b.vy = Math.min(b.vy, -4); b.vx = fwdX() * 5; b.vz = fwdZ() * 5; }
       setAct(B.act, B.windup); stepT = k === 4 ? 0 : .12;
       return true;
