@@ -11,7 +11,7 @@ import { raycast } from '../public/js/physics.js';
 import { EL, MELEE, ELEMENTS } from '../public/js/elements.js';
 
 const ELS = ['fire', 'water', 'earth', 'wind', 'storm', 'shade'];
-const NEW = 'mkick upper airkick lunge ppalm grab hold hurl gslam held thrown fly hover mantle dive whirl buff fan whip'.split(' ');
+const NEW = 'mkick upper airkick lunge ppalm grab hold hurl gslam held thrown fly hover mantle dive whirl buff fan whip kfront ksweep kaxe kside'.split(' ');
 const R3 = 'blink staffL staffR staffSpin noose bow drain ride'.split(' ');          // round 3 (ROUND3.md section 3)
 // round 4 (ROUND4.md sections 2-5): combos, the ender, the awakening, the finishers, the emotes; plus every act elements.js names
 const R4 = 'breaker launcher smash1 smash2 flurry airjab airjab2 airstrike meteor ramH sig signature awaken finA finV em_pranam em_dhyana em_shankha em_sign'.split(' ');
@@ -50,7 +50,8 @@ for (const el of ELS) for (const [a, d] of Object.entries(ACTS)) for (const fk o
     const P = mkPose(); PROC[d.proc](P, actH(d, el), c); const l = P.l[d.strike[0] * 2 + d.strike[1]];
     const lz = l.z + (l.f === 1 ? P.oz : 0), ly = l.y + (l.f === 1 ? P.oy : 0);     // body-frame targets go with the step / crouch
     assert.ok(l.w > .9 && lz > .3, `${el} ${a}: strike target in front (z ${lz.toFixed(2)})`);
-    assert.ok(a === 'airkick' ? ly < .6 : ly > 1.1, `${el} ${a}: strike height (y ${ly.toFixed(2)})`);
+    const LOW = { airkick: [-9, .6], ksweep: [-9, .4], kfront: [.8, 9], kaxe: [.5, 9], kside: [.8, 9] }[a] || [1.1, 9];      // each blow's own strike height (the round 8 kicks: front kick at the belly, sweep at the ankle)
+    assert.ok(ly > LOW[0] && ly < LOW[1], `${el} ${a}: strike height (y ${ly.toFixed(2)})`);
     if (d.prop) {                                    // the danda, both hands on it, points ahead and its tip reaches about 2.6 m
       assert.ok(P.g.w > .9 && P.g.z > .8, `${a}: staff points forward (${P.g.z.toFixed(2)})`); assert.ok(P.two > .5, `${a}: two-handed`);
       const tip = l.z + P.g.z * 1.1 * c.k;             // regalia holds the 1.7 m danda a third of the way up: 1.13 m past the fist

@@ -142,6 +142,11 @@ export const ACTS = {
   mkick: { clip: 'Idle_Loop', loop: true, full: true, proc: 'mkick', H: .22, len: .55, strike: [1, 1] },
   upper: { clip: 'Idle_Loop', loop: true, full: true, proc: 'upper', H: .24, len: .6, strike: [0, 1] },
   airkick: { clip: 'Idle_Loop', loop: true, full: true, proc: 'airkick', H: .12, len: .5, strike: [1, 1] },
+  // round 8 kicks (ROUND8 section 2): the right foot strikes
+  kfront: { clip: 'Idle_Loop', loop: true, full: true, proc: 'kfront', H: .2, len: .5, strike: [1, 1] },
+  ksweep: { clip: 'Idle_Loop', loop: true, full: true, proc: 'ksweep', H: .22, len: .56, strike: [1, 1] },
+  kaxe: { clip: 'Idle_Loop', loop: true, full: true, proc: 'kaxe', H: .3, len: .6, strike: [1, 1] },
+  kside: { clip: 'Idle_Loop', loop: true, full: true, proc: 'kside', H: .2, len: .5, strike: [1, 1] },
   lunge: { clip: 'Idle_Loop', loop: true, full: true, proc: 'lunge', H: .12, len: .5, strike: [0, 1] },
   ppalm: { clip: 'Idle_Loop', loop: true, full: true, proc: 'ppalm', H: .2, len: .6, strike: [0, 1] },
   grab: { clip: 'Idle_Loop', loop: true, proc: 'grab', H: .18, len: .35, strike: [0, 1] },
@@ -225,6 +230,11 @@ const stance = (P, k, w = 1) => { lim(P, 2, w, .14 * k, .09 * k, .14 * k, .25, 0
 const guardL = (P, k, w = 1) => lim(P, 0, w, .17 * k, 1.4 * k, .34 * k, .6, -1, -.3);
 const guardR = (P, k, w = 1) => lim(P, 1, w, -.15 * k, 1.36 * k, .28 * k, -.6, -1, -.3);
 const K_ = {                                          // keyframe tables (fighter frame, k = 1)
+  // kicks: the right foot's path [t, x, y, z] (x is toward the right foot's side, negative = to the fighter's right), the knee's pole, trunk lean and drop
+  kfR: [0, -.15, .09, -.16, .09, -.12, .55, .35, .2, -.1, .98, 1.02, .32, -.12, .55, .35, .5, -.15, .09, -.16], kfRp: [0, -.25, 0, 1, .09, -.1, .4, 1, .2, -.1, .2, 1, .5, -.25, 0, 1], kfSp: [0, 0, .09, -.12, .2, -.2, .32, -.1, .5, 0],
+  ksR: [0, -.15, .09, -.16, .1, -.32, .1, .25, .22, .45, .1, .95, .36, .2, .1, .55, .56, -.15, .09, -.16], ksOy: [0, 0, .1, -.22, .22, -.3, .4, -.22, .56, 0], ksSy: [0, 0, .1, -.3, .22, .5, .56, 0],
+  kxR: [0, -.15, .09, -.16, .12, -.1, 1.75, .12, .22, -.1, 1.5, .6, .3, -.1, 1.05, .85, .4, -.1, .35, .8, .6, -.15, .09, -.16], kxSp: [0, 0, .12, -.25, .3, .2, .6, 0], kxOy: [0, 0, .22, .04, .3, -.12, .45, -.05, .6, 0],
+  kdR: [0, -.15, .09, -.16, .1, -.35, .6, .15, .2, -.55, .98, .75, .32, -.35, .6, .2, .5, -.15, .09, -.16], kdSy: [0, 0, .08, .35, .2, .85, .32, .5, .5, 0], kdSr: [0, 0, .2, .35, .5, 0],
   mkR: [0, -.15, .09, -.16, .1, -.42, .95, .12, .22, 0, 1.4, .86, .32, -.3, 1.0, .25, .55, -.15, .09, -.16],
   mkRp: [0, -.25, 0, 1, .1, .1, .3, 1, .22, .4, 1, .2, .32, .1, .3, 1, .55, -.25, 0, 1],
   mkHy: [0, 0, .1, .55, .22, 1.15, .32, .9, .55, 0], mkSr: [0, 0, .1, -.15, .22, -.33, .32, -.25, .55, 0],
@@ -489,6 +499,24 @@ export const PROC = {                                // exported for tools/test-
     limK(P, 3, 1, K_.mkR, t, k); poleK(P, 3, K_.mkRp, t);
     lim(P, 2, 1, .1 * k, .09 * k, .05 * k, Math.sin(P.hy) + .3, 0, Math.cos(P.hy));   // the support foot stays planted, the hips pivot over it
     lim(P, 0, 1, .06 * k, 1.45 * k, .3 * k, .6, -1, -.3); limK(P, 1, 1, K_.mkArm, t, k, -.6, -1, -.2);
+  },
+  kfront(P, t, c) {
+    const k = c.k; P.sp = val(t, K_.kfSp); P.hp = -P.sp * .5;
+    limK(P, 3, 1, K_.kfR, t, k); poleK(P, 3, K_.kfRp, t);
+    lim(P, 2, 1, .1 * k, .09 * k, .05 * k, .25, 0, 1); guardL(P, k); guardR(P, k);
+  },
+  ksweep(P, t, c) {      // a low wide sweep from a crouch, the trunk turning into it
+    const k = c.k; P.oy = val(t, K_.ksOy) * k; P.sy = val(t, K_.ksSy);
+    limK(P, 3, 1, K_.ksR, t, k, -.3, 0, 1); lim(P, 2, 1, .12 * k, .09 * k, .1 * k, .25, 0, 1); guardL(P, k); guardR(P, k);
+  },
+  kaxe(P, t, c) {      // the heel goes high, then comes straight down
+    const k = c.k; P.sp = val(t, K_.kxSp); P.oy = val(t, K_.kxOy) * k; P.hp = -P.sp * .4;
+    limK(P, 3, 1, K_.kxR, t, k); poleK(P, 3, K_.kfRp, t);
+    lim(P, 2, 1, .1 * k, .09 * k, .05 * k, .25, 0, 1); lim(P, 0, 1, .3 * k, 1.5 * k, .1 * k, .6, -1, -.3); lim(P, 1, 1, -.3 * k, 1.35 * k, .1 * k, -.6, -1, -.3);
+  },
+  kside(P, t, c) {      // the hips turn side-on and the foot drives out
+    const k = c.k; P.sy = val(t, K_.kdSy); P.sr = val(t, K_.kdSr); P.hyw = -P.sy * .6;
+    limK(P, 3, 1, K_.kdR, t, k, -.5, 0, .6); lim(P, 2, 1, .1 * k, .09 * k, .05 * k, .25, 0, 1); guardL(P, k); guardR(P, k);
   },
   upper(P, t, c) {
     const k = c.k; P.oy = val(t, K_.upOy) * k; P.sy = val(t, K_.upSy); P.sr = val(t, K_.upSr); P.sp = val(t, K_.upSp); P.hp = -P.sp * .5;

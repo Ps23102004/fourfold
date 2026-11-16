@@ -1,6 +1,6 @@
 // Keyboard, mouse and gamepad. Everything ends up in one small "input struct" (see docs/CONTRACT.md):
 // the same struct a bot writes, so the controller never knows which device (or mind) is driving.
-export const keys = {}, pressed = {}, mouse = { dx: 0, dy: 0, wheel: 0, locked: false, b0: false, b2: false };
+export const keys = {}, pressed = {}, mouse = { dx: 0, dy: 0, wheel: 0, locked: false, b0: false, b2: false, b3: false };
 export const pad = { on: false, lx: 0, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0, b: [] };
 const padPrev = [];
 const dead = (v) => (Math.abs(v) < .16 ? 0 : (v - Math.sign(v) * .16) / .84);
@@ -13,12 +13,12 @@ export function initInput(canvas) {
     if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   });
   addEventListener('keyup', (e) => { keys[e.code] = false; });
-  addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.b0 = mouse.b2 = false; });
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.b0 = mouse.b2 = mouse.b3 = false; });
   canvas.addEventListener('mousedown', (e) => {
     if (!mouse.locked) { canvas.requestPointerLock?.(); return; }
-    if (e.button === 0) mouse.b0 = true; else if (e.button === 2) mouse.b2 = true;
+    if (e.button === 0) mouse.b0 = true; else if (e.button === 2) mouse.b2 = true; else if (e.button === 3) { mouse.b3 = true; e.preventDefault(); }
   });
-  addEventListener('mouseup', (e) => { if (e.button === 0) mouse.b0 = false; else if (e.button === 2) mouse.b2 = false; });
+  addEventListener('mouseup', (e) => { if (e.button === 0) mouse.b0 = false; else if (e.button === 2) mouse.b2 = false; else if (e.button === 3) mouse.b3 = false; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('pointerlockchange', () => { mouse.locked = document.pointerLockElement === canvas; if (!mouse.locked) mouse.b0 = mouse.b2 = false; });
   addEventListener('mousemove', (e) => { if (mouse.locked) { mouse.dx += e.movementX; mouse.dy += e.movementY; } });
@@ -42,7 +42,7 @@ export function pollPad() {
   pad.l2 = trig(g.buttons[6]); pad.r2 = trig(g.buttons[7]);
   for (let i = 0; i < 18; i++) {
     const down = !!(g.buttons[i] && g.buttons[i].pressed); pad.b[i] = down;
-    if (down && !padPrev[i]) { if (i === 9) pressed.Escape = true; if (i === 8) pressed.Tab = true; if (i === 0) pressed.PadCross = true; }
+    if (down && !padPrev[i]) { if (i === 9) pressed.Escape = true; if (i === 0) pressed.PadCross = true; }
     padPrev[i] = down;
   }
 }
@@ -69,6 +69,7 @@ export function fillInput(inp, yaw, pitch, now = performance.now() / 1000) {
   l3 = L3 ? (l3 < 0 ? now : l3) : -1; r3 = R3 ? (r3 < 0 ? now : r3) : -1;
   if (l3 >= 0 && r3 >= 0 && Math.abs(l3 - r3) <= CHORD) chord = true; else if (l3 < 0 && r3 < 0) chord = false;
   inp.jump = !!(keys.Space || b[0]); inp.dash = !!(keys.ShiftLeft || keys.ShiftRight || b[1]);
+  inp.kick = !!keys.KeyX || mouse.b3 || !!b[8];      // Kick: X, the mouse's back button, the pad's Share (ROUND8 section 2)
   inp.primary = mouse.b0 || !!keys.KeyJ || pad.r2 > .35; inp.heavy = mouse.b2 || !!keys.KeyK || pad.l2 > .35;
   inp.shape = !!(keys.KeyQ || b[4]); inp.move = !!(keys.KeyE || b[5]); inp.special = !!(keys.KeyF || b[2]); inp.ult = !!(keys.KeyR || b[3]);
   inp.guard = !!keys.KeyC || (!chord && r3 >= 0 && now - r3 >= CHORD) || tapD;
@@ -89,5 +90,5 @@ export function fillInput(inp, yaw, pitch, now = performance.now() / 1000) {
   inp.emote = wheel; inp.emoteN = wheelN;
   return inp;
 }
-export const newInput = () => ({ mx: 0, mz: 0, yaw: 0, pitch: 0, jump: false, dash: false, primary: false, heavy: false, shape: false, move: false, special: false, ult: false, guard: false, emote: false,
+export const newInput = () => ({ mx: 0, mz: 0, yaw: 0, pitch: 0, jump: false, dash: false, primary: false, kick: false, heavy: false, shape: false, move: false, special: false, ult: false, guard: false, emote: false,
   t1: false, t2: false, t3: false, t4: false, grab: false, rage: false, emoteN: -1 });

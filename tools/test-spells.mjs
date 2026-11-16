@@ -93,7 +93,7 @@ console.log('--- 0. data');
     const M = MELEE_EL[el]; if (!M || !(M.dmg > 0) || !(M.kb > 0) || !M.finisher) kit = false;
   }
   check('every kit has fly and grab entries, MELEE_EL for each element', kit);
-  check('MELEE: the 7 old blows keep their acts and numbers, 16 in all', MELEE.length === 16 && MELEE.slice(0, 7).map((m) => m.act).join() === 'jabL,jabR,mkick,upper,airkick,lunge,ppalm'
+  check('MELEE: the 7 old blows keep their acts and numbers, 21 in all (16 + the five kicks of round 8)', MELEE.length === 21 && MELEE.slice(0, 7).map((m) => m.act).join() === 'jabL,jabR,mkick,upper,airkick,lunge,ppalm'
     && MELEE.slice(0, 7).map((m) => m.dmg).join() === '8,9,11,13,12,12,15' && MELEE.slice(0, 7).map((m) => m.kb + '/' + m.ky).join() === '3/1,4/1,7/2,4/11,6/-10,10/2,14/3' && MELEE[2].arc === 100 && MELEE[5].reach === 2.6);
   check('technique numbers match docs/MOVES.md (cd / cost)', [['fire', 10, 30, 8, 26, 11, 30, 16, 28], ['water', 9, 24, 8, 26, 9, 22, 20, 35], ['earth', 9, 24, 9, 26, 10, 28, 20, 30], ['wind', 10, 24, 6, 20, 9, 24, 14, 26]]
     .every(([el, ...n]) => ['t1', 't2', 't3', 't4'].every((t, i) => EL[el][t].cd === n[i * 2] && EL[el][t].cost === n[i * 2 + 1])));
@@ -1655,11 +1655,11 @@ function hpF(id, num, el, team, x, z, local = true) {
 console.log('--- 20. round 4 data (docs/ROUND4.md sections 2..5)');
 {
   const acts = ['breaker', 'launcher', 'signature', 'smash1', 'smash2', 'flurry', 'airstrike', 'meteor', 'ram'];
-  check('MELEE 7..15: Breaker .. Ram with breakGuard, launch, spike and the Meteor shock', MELEE.slice(7).map((m) => m.act).join() === acts.join()
+  check('MELEE 7..15: Breaker .. Ram with breakGuard, launch, spike and the Meteor shock', MELEE.slice(7, 16).map((m) => m.act).join() === acts.join()
     && MELEE[7].breakGuard > 0 && MELEE[8].launch && MELEE[14].spike && MELEE[14].ky < 0 && MELEE[14].shock.radius > 0 && MELEE[9].sig && MELEE.every((m) => m.act.length <= 16 && m.reach > 0 && m.arc > 0));
   const ids = COMBOS.map((c) => c.id);
   check('COMBOS: every string of the table, each pointing at a MELEE blow, no two alike', ['chain', 'breaker', 'launcher', 'signature', 'smash', 'flurry', 'air', 'meteor', 'ram'].every((i) => ids.includes(i))
-    && COMBOS.every((c) => Number.isInteger(c.k) && MELEE[c.k] && (c.ctx === 'ground' || c.ctx === 'air') && /^[LH]*$/.test(c.seq) && c.name && c.desc)
+    && COMBOS.every((c) => Number.isInteger(c.k) && MELEE[c.k] && (c.ctx === 'ground' || c.ctx === 'air') && /^[LHK]*$/.test(c.seq) && c.name && c.desc)
     && new Set(COMBOS.filter((c) => c.seq).map((c) => c.ctx + c.seq)).size === COMBOS.filter((c) => c.seq).length);
   let ok = true, why = '';
   for (const el of ELEMENTS) {

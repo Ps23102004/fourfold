@@ -7,7 +7,7 @@ export function createCombo(table, opts = {}) {
   let ls = [];
 
   function press(tok, t, air) {
-    if (tok !== 'L' && tok !== 'H') return null;
+    if (tok !== 'L' && tok !== 'H' && tok !== 'K') return null;      // L Strike, H Heavy tap, K Kick
     const c = air ? 'air' : 'ground';
     if (t - lastT > gap || c !== ctx) hist = '';
     hist += tok;

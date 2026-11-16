@@ -275,6 +275,13 @@ export const MELEE = [
   { name: 'Air Strike', act: 'airstrike', dmg: 7, kb: 1.5, ky: 6, reach: 2.6, arc: 90, dy: 2.6 },      // keeps both fighters aloft
   { name: 'Meteor', act: 'meteor', dmg: 13, kb: 1, ky: -16, reach: 3, arc: 90, air: true, spike: true, shock: { radius: 3, dmg: 6 } },
   { name: 'Ram', act: 'ram', dmg: 12, kb: 12, ky: 2, reach: 2.6, arc: 80, lunge: 4 },
+  // round 8 kicks (docs/ROUND8-WEAPONS.md section 2): the foot's blows, never changed by the weapon. They are blows of the same table, so push, guard break,
+  // hit events, the combo count and props all work as for the hand. kick: true marks them (weapons.js).
+  { name: 'Front Kick', act: 'kfront', dmg: 7, kb: 8, ky: 1, reach: 2.0, arc: 70, kick: true },
+  { name: 'Sweep', act: 'ksweep', dmg: 9, kb: 3, ky: 0, reach: 2.1, arc: 80, kick: true, down: 0.6, breakGuard: 0.2 },
+  { name: 'Roundhouse', act: 'mkick', dmg: 12, kb: 11, ky: 2, reach: 2.2, arc: 100, kick: true },
+  { name: 'Axe Kick', act: 'kaxe', dmg: 15, kb: 3, ky: -4, reach: 2.2, arc: 70, kick: true, finisher: true },
+  { name: 'Side Kick', act: 'kside', dmg: 10, kb: 13, ky: 2, reach: 2.2, arc: 70, kick: true },
 ];
 // strings for combo.js (L = Strike, H = Heavy tapped). seq '' never matches a press: the Flurry comes from mash() after
 // L L L, the Ram from Heavy right after a dash; the controller finds those two by id.
@@ -288,6 +295,12 @@ export const COMBOS = [
   { id: 'air', seq: 'LL', ctx: 'air', k: 13, name: 'Air Strikes', desc: 'Two blows in the air that keep the foe aloft.' },
   { id: 'meteor', seq: 'H', ctx: 'air', k: 14, name: 'Meteor', desc: 'Spike the foe straight down; the ground shakes where he lands.' },
   { id: 'ram', seq: '', ctx: 'ground', k: 15, dash: true, name: 'Ram', desc: 'Dash, then Heavy: an armoured shoulder charge.' },
+  // round 8: kick routes (token K = Kick)
+  { id: 'kick', seq: 'K', ctx: 'ground', k: 16, name: 'Front Kick', desc: 'A quick kick that pushes the foe off you.' },
+  { id: 'sweep', seq: 'LK', ctx: 'ground', k: 17, name: 'Sweep', desc: 'A low kick after a blow: knocks the foe down and slips under a guard.' },
+  { id: 'round', seq: 'LLK', ctx: 'ground', k: 18, name: 'Roundhouse', desc: 'A big kick after two blows that throws the foe far.' },
+  { id: 'axe', seq: 'LLLK', ctx: 'ground', k: 19, name: 'Axe Kick', desc: 'The heel comes down on the foe after three blows: a finisher that stuns.' },
+  { id: 'side', seq: 'KK', ctx: 'ground', k: 20, name: 'Side Kick', desc: 'A second kick: a hard side kick that is a ring-out tool.' },
 ];
 // element riders on every blow; finisher (k 3 and the power palm) replaces status, and ky on the rising finisher
 export const MELEE_EL = {

@@ -31,6 +31,9 @@ const BLOWS = [
   { act: 'smash2', windup: .2, recover: .4, reach: 2.2 }, { act: 'flurry', windup: .05, recover: .06, reach: 2.2 },
   { act: 'airstrike', windup: .08, recover: .16, reach: 2.6 }, { act: 'meteor', windup: .12, recover: .3, reach: 3 },
   { act: 'ram', windup: .1, recover: .3, reach: 2.6 },
+  // round 8 kicks k 16..20 (ROUND8 section 2): front kick, sweep, roundhouse, axe kick, side kick. Not scaled by the weapon (weapons.js timeMul)
+  { act: 'kfront', windup: .12, recover: .2, reach: 2.0 }, { act: 'ksweep', windup: .16, recover: .26, reach: 2.1 }, { act: 'mkick', windup: .18, recover: .28, reach: 2.2 },
+  { act: 'kaxe', windup: .22, recover: .34, reach: 2.2 }, { act: 'kside', windup: .14, recover: .24, reach: 2.2 },
 ];
 // The strings combo.js matches: elements.js COMBOS plus the openers that are not table rows of their own (the first blows of
 // the chain, the first palm of the Double Smash, the first air strike). seq '' rows (Flurry, Ram) are found by id.
@@ -38,10 +41,10 @@ const COMBOS = ELS.COMBOS || [];
 export const COMBO_TABLE = [...COMBOS.filter((c) => c.seq), ...[['L', 'ground', 0], ['LL', 'ground', 1], ['LLL', 'ground', 2], ['H', 'ground', 10], ['L', 'air', 13]]
   .filter(([s, c]) => !COMBOS.some((e) => e.seq === s && e.ctx === c)).map(([seq, ctx, k]) => ({ id: 'open' + seq + ctx, seq, ctx, k }))];
 const FLURRY = COMBOS.find((c) => c.id === 'flurry'), RAM = COMBOS.find((c) => c.id === 'ram');
-const ENDERS = new Set([3, 7, 8, 9, 11, 14, 15]);
+const ENDERS = new Set([3, 7, 8, 9, 11, 14, 15, 19]);
 // the ground blows that continue a string: the blow before knocked the foe back (the Spin Kick sends him 1.5 m past reach), so
 // these step in after him (a short lunge) instead of swinging at the air. SLACK: how far past reach a string still follows.
-const FOLLOW = new Set([1, 2, 3, 7, 8, 9, 11]), SLACK = 2.8;
+const FOLLOW = new Set([1, 2, 3, 7, 8, 9, 11, 17, 18, 19, 20]), SLACK = 2.8;
 // strike assist (docs/ROUND8-WEAPONS.md section 3): a person mashing Strike stands 2.5 to 4 m from the foe, not inside the 2.2 m blow; a press with a foe within
 // reach + ASSIST in front starts a string and the blow steps in (the FOLLOW lunge). Bots aim exactly and keep their tuned ranges, so it is for people only.
 const ASSIST = 1.6;      // blows that end a string: +wrath each
@@ -198,6 +201,16 @@ export function attachController(ctx, f) {
     }
     flurry = flPlayed = 0;
     return r ? r.k : 0;
+  }
+  // A Kick press (ROUND8 section 2): token K of the string matcher. On the ground it is a kick with or without a foe (a whiff is a whiff: it is never turned into a
+  // ranged shot); in the air it is the Dive Kick when a foe is below, else nothing (-4). Kicks cost no focus (begin).
+  function kickTok() {
+    if (!sp('melee')) return -4;
+    if (!b.onGround && !st.fly) { cm.reset(); return foe(3, .3, true) ? 4 : -4; }
+    if (st.fly) return -4;
+    flurry = flPlayed = 0; lastL = clock;
+    const r = cm.press('K', clock, false);
+    return r ? r.k : 16;
   }
   // Heavy released before t2 (a tap): a string token when a foe is in reach (the Ram right after a dash, the Meteor in the air);
   // otherwise what a tap always was: a pow-2 heavy if it was charging, nothing if it was pressed during a blow
@@ -382,7 +395,7 @@ export function attachController(ctx, f) {
     if (a.self && a.self.air === false && !b.onGround) { tell(label(slot) + ': land first'); return false; }
     if (a.self && st.root > 0) { tell('Bound: no moving skills'); return false; }      // bound by the Pasha: no moving skills, strikes and casts still go
     const k = forceK >= 0 ? forceK : forceK === -1 && slot === 'primary' ? strikeTok() : -1;      // -2: the ranged string, decided at the press
-    const cost = slot === 'heavy' && pow >= 3 ? a.cost3 : fin(a.cost);
+    const cost = k >= 16 ? 0 : slot === 'heavy' && pow >= 3 ? a.cost3 : fin(a.cost);      // kicks are free
     if (f.focus < cost) { tell('Not enough focus: ' + label(slot) + ' needs ' + cost); return false; }
     const ch = chanOf(a), tgt = ch && drainFoe(ch);
     if (ch && !tgt) { tell(label(slot) + ': no foe in front of you'); return false; }      // nothing to drain: nothing spent
@@ -394,7 +407,7 @@ export function attachController(ctx, f) {
       const B = blow(k); pendT = B.windup; busyT = B.windup + B.recover;
       const ram = RAM && k === RAM.k; if (ram) superT = B.windup + .4;      // the Ram is armoured: no stagger, no push while it runs
       if ((k === 5 || ram) && !(st.root > 0)) { const e = foe(6.6, .6), go = e ? clamp(Math.hypot(e.b.x - b.x, e.b.z - b.z) - 1.1, 0, 4) : 0; if (go > .3) { startSelf({ type: 'lunge', speed: 18, dur: go / 18, act: B.act }); f.wind = go / 18 + B.windup; if (ram) superT += go / 18; return true; } }
-      const opener = (k === 0 || k === 10) && !f.bot;      // the first blow of a string steps in only from beyond its reach (strike assist); inside it, nothing changes
+      const opener = (k === 0 || k === 10 || k === 16) && !f.bot;      // the first blow of a string steps in only from beyond its reach (strike assist); inside it, nothing changes
       if ((FOLLOW.has(k) || opener) && b.onGround && !(st.root > 0)) { const e = foe(B.reach + SLACK, .55), d = e ? Math.hypot(e.b.x - b.x, e.b.z - b.z) : 0; if (d > B.reach - (opener ? 0 : .5)) { const go = clamp(d - 1.2, 0, SLACK + 1); startSelf({ type: 'lunge', speed: 16, dur: go / 16, act: B.act }); f.wind = go / 16 + B.windup; return true; } }      // after him
       if (k === 4) { b.vy = Math.min(b.vy, -4); b.vx = fwdX() * 5; b.vz = fwdZ() * 5; }
       setAct(B.act, B.windup); stepT = k === 4 ? 0 : .12;
@@ -714,6 +727,7 @@ export function attachController(ctx, f) {
           else if (hTapQ && busyT <= 0) { if (clock - hTapQ < .35) heavyTap(false); hTapQ = 0; }
           // Strike: each press is a token (held, it repeats at the pace of the blows, or of the ranged string's cooldown)
           if (inp.primary && (!prev.primary || (f.cds.primary <= 0 && busyT <= 0 && !mq.length && !flurry))) { const k = strikeTok(); if (k !== -3) begin('primary', 2, k); }      // -3: a Flurry press, played below
+          if (inp.kick && !prev.kick) { const k = kickTok(); if (k !== -4) begin('primary', 2, k); }
           if (inp.shape && !prev.shape) begin('shape');
           if (inp.move && !prev.move) begin('move');
           if (inp.special && !prev.special) begin('special');

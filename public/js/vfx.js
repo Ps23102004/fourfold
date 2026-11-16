@@ -2892,7 +2892,7 @@ export function createVfx(scene, ctx) {
   function meleeLimb(a) {
     if (a === 'jabL' || a === 'ppalm') return 0;
     if (a === 'jabR' || a === 'upper' || a === 'lunge') return 1;
-    if (a === 'mkick' || a === 'airkick') return 3;
+    if (a === 'mkick' || a === 'airkick' || a === 'kfront' || a === 'ksweep' || a === 'kaxe' || a === 'kside') return 3;
     if (a === 'staffL' || a === 'staffR' || a === 'staffSpin') return 4;      // Yama's staff blows: the trail follows the tip
     return -1;
   }
