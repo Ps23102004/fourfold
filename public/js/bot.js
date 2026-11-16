@@ -123,6 +123,10 @@ export function createBot(ctx, f, skill) {
   let weakPropShot = false, coverProp = null, toppleDanger = false, propHitDanger = false, propClock = 0;
   let propArena = null, propList = null, propLen = -1, propMap = new Map(), propHp = new Float64Array(0);
   const fallSeen = new Map();
+  // health lotus (docs/ROUND7-MODES.md): a hurt bot with no foe close walks to the nearest ready lotus; the same rules as a person
+  // (the pickup is the controller's, the walk is ordinary input). Easy never; Normal below 40 hp; Hard and Master below 60.
+  const LOTUS_BELOW = [0, 40, 60, 60];
+  let lotusOn = false, lotusX = 0, lotusZ = 0, lotusSince = 0, lotusPause = 0, lotusRouteT = 0, lotusRoute = false, lotusWX = 0, lotusWZ = 0;
   const reserve = skill >= 2 ? 20 : skill === 1 ? 10 : 0;
   const bounds = ctx.arena.bounds;
   const arenaScale = bounds ? Math.max(bounds.x1 - bounds.x0, bounds.z1 - bounds.z0) / 60 : 1;
@@ -316,21 +320,19 @@ export function createBot(ctx, f, skill) {
     return j * N.nx + i;
   }
 
-  function selectRoute() {
-    if (!target) { routeOn = false; return; }
-    const dx = target.b.x - f.b.x, dz = target.b.z - f.b.z, d = Math.hypot(dx, dz);
-    if (d < 2.5 || (hasLos && d <= 22) || (d <= 25 && !routeStall && blindT < 2.5) || routeClear(dx, dz, d, target.b.y)) { routeOn = false; routeStall = false; return; }      // near or in sight: the old spacing logic; the walk map is for far foes and blocked walks
-    routeStall = false;
+  // the walk-map search behind selectRoute (and the lotus walk): the next waypoint (wayX, wayZ) from here toward (gx, gz), or false
+  let wayX = 0, wayZ = 0;
+  function bfsRoute(gx, gz) {
     const N = navFor(ctx.arena), n = N.nx * N.nz;
     if (!navDist || navDist.length !== n) { navDist = new Int16Array(n); navQ = new Int32Array(n); }      // once per arena size
     navDist.fill(-1);
-    let head = 0, tail = 0, goal = navCell(N, target.b.x, target.b.z);
+    let head = 0, tail = 0, goal = navCell(N, gx, gz);
     if (N.h[goal] !== N.h[goal]) {      // the foe is airborne over a gap or on a prop: start from the nearest walkable cell around him
       let best = -1, bd = 1e9; const gi = goal % N.nx, gj = (goal / N.nx) | 0;
       for (let j = Math.max(0, gj - 3); j <= Math.min(N.nz - 1, gj + 3); j++) for (let i = Math.max(0, gi - 3); i <= Math.min(N.nx - 1, gi + 3); i++) {
         const c = j * N.nx + i; if (N.h[c] === N.h[c] && (i - gi) * (i - gi) + (j - gj) * (j - gj) < bd) { bd = (i - gi) * (i - gi) + (j - gj) * (j - gj); best = c; }
       }
-      if (best < 0) { routeOn = false; return; }
+      if (best < 0) return false;
       goal = best;
     }
     navDist[goal] = 0; navQ[tail++] = goal;
@@ -344,7 +346,7 @@ export function createBot(ctx, f, skill) {
         navDist[nb] = navDist[c] + 1; navQ[tail++] = nb;
       }
     }
-    if (navDist[me] <= 0) { routeOn = false; return; }      // no walk from here (or already there): the old behaviour
+    if (navDist[me] <= 0) return false;      // no walk from here (or already there): the old behaviour
     let c = me;
     for (let step = 0; step < 3; step++) {      // three cells (4.5 m) down the field
       const i = c % N.nx, j = (c / N.nx) | 0; let nextC = -1;
@@ -356,8 +358,18 @@ export function createBot(ctx, f, skill) {
       if (nextC < 0) break;
       c = nextC;
     }
-    routeOn = c !== me;
-    if (routeOn) { routeX = N.x0 + (c % N.nx + .5) * NAV_CS; routeZ = N.z0 + (((c / N.nx) | 0) + .5) * NAV_CS; }
+    if (c === me) return false;
+    wayX = N.x0 + (c % N.nx + .5) * NAV_CS; wayZ = N.z0 + (((c / N.nx) | 0) + .5) * NAV_CS;
+    return true;
+  }
+
+  function selectRoute() {
+    if (!target) { routeOn = false; return; }
+    const dx = target.b.x - f.b.x, dz = target.b.z - f.b.z, d = Math.hypot(dx, dz);
+    if (d < 2.5 || (hasLos && d <= 22) || (d <= 25 && !routeStall && blindT < 2.5) || routeClear(dx, dz, d, target.b.y)) { routeOn = false; routeStall = false; return; }      // near or in sight: the old spacing logic; the walk map is for far foes and blocked walks
+    routeStall = false;
+    routeOn = bfsRoute(target.b.x, target.b.z);
+    if (routeOn) { routeX = wayX; routeZ = wayZ; }
   }
 
   function countFoes(x, z, r) {
@@ -1431,6 +1443,24 @@ export function createBot(ctx, f, skill) {
     else worldMove(dz * strafe || 1, -dx * strafe);
   }
 
+  function pickLotus() {
+    const L = ctx.lotus;
+    if (!L || !L.nearestReady || skill === 0 || !f.alive || propClock < lotusPause) { lotusOn = false; return; }
+    const hurt = f.hp < (lotusOn ? 90 : LOTUS_BELOW[skill]);      // keep walking until mostly healed, so a lotus is not abandoned at the first +1
+    if (!hurt || (target && distance < (lotusOn ? 4 : 6)) || f.status.fly > 0) { lotusOn = false; return; }
+    const p = L.nearestReady(f.b.x, f.b.z, 40);
+    if (!p || Math.abs(p.y - f.b.y) > 4) { lotusOn = false; return; }
+    if (!lotusOn) { lotusOn = true; lotusSince = propClock; }
+    else if (propClock - lotusSince > 20) { lotusOn = false; lotusPause = propClock + 15; return; }      // stuck behind something: give up for a while
+    lotusX = p.x; lotusZ = p.z;
+    if (propClock >= lotusRouteT) {      // round walls and moats by the walk map, like a far foe; in a clear lane walk straight
+      lotusRouteT = propClock + .4;
+      const dx = lotusX - f.b.x, dz = lotusZ - f.b.z, d = Math.hypot(dx, dz);
+      lotusRoute = d > 2.5 && !routeClear(dx, dz, d, p.y) && bfsRoute(lotusX, lotusZ);
+      if (lotusRoute) { lotusWX = wayX; lotusWZ = wayZ; }
+    }
+  }
+
   function think(dt) {
     resetButtons(); lungeDash = false;
     refreshProps(); propClock += dt; comboCooldown -= dt; finGrabT -= dt; emoteT -= dt; routeT -= dt; blindT = target && !hasLos ? blindT + dt : 0;
@@ -1505,7 +1535,7 @@ export function createBot(ctx, f, skill) {
       if (decideT <= 0) decideT = reaction;
       if (channelT <= 0) chooseTarget(); focus.set(f, target || null); observeTarget(); scanTeamOptions(); scanThreats(); if (routeT <= 0 || routeStall || (routeOn && Math.hypot(routeX - f.b.x, routeZ - f.b.z) < 1.2)) { routeT = .4; selectRoute(); }      // routing probes a dozen long lanes: twice a second is plenty
       if (underFire && Math.random() > NOTICE[skill]) { underFire = false; incomingT = 99; }
-      considerFlight();
+      considerFlight(); pickLotus();
       if (!charging && channelT <= 0 && flightKind <= 0 && f.status.hold <= 0) decideAction();
     } else if (target) {
       distance = Math.hypot(ox - f.b.x, oz - f.b.z);
@@ -1555,6 +1585,11 @@ export function createBot(ctx, f, skill) {
     }
     chooseMovement();
     escapeFinisherRange();
+    let lotusWalking = false;      // walking to a lotus with no foe close: a narrow bridge or a rim is walked (safeTravel checks the ground ahead), not backed away from
+    if (lotusOn && !hazardOn && evadeT <= 0 && !underFire && !charging && channelT <= 0 && f.status.root <= 0) {
+      const lx = (lotusRoute ? lotusWX : lotusX) - f.b.x, lz = (lotusRoute ? lotusWZ : lotusZ) - f.b.z;
+      if (safeTravel(lx, lz, 2)) { desiredX = lx; desiredZ = lz; lotusWalking = true; }
+    }
     if (channelT > 0) { desiredX = 0; desiredZ = 0; primaryPlan = false; inp.t1 = true; }
     const w = f.b.wall;
     if (w && f.b.onGround && jumpPulseT <= 0 && f.status.root <= 0 && channelT <= 0 && (desiredX || desiredZ)
@@ -1616,7 +1651,7 @@ export function createBot(ctx, f, skill) {
     if (evadeT > 0) { evadeT -= dt; desiredX = evadeX; desiredZ = evadeZ; }
     if (f.status.mark > 0 && (underFire || distance < 5)) guardT = Math.max(guardT, .3);
     if (guardT > 0) { guardT -= dt; inp.guard = true; primaryPlan = false; inp.heavy = false; }
-    if (nearEdge && f.status.down <= 0 && f.status.stun <= 0) {
+    if (nearEdge && !lotusWalking && f.status.down <= 0 && f.status.stun <= 0) {
       if (unstickT > 0 && f.status.root <= 0) { desiredX = unstickX; desiredZ = unstickZ; }      // a column on the inward line: the sidestep (clearWay checked its ground) wins, or the bot pushes into the column for good
       else { desiredX = inwardX; desiredZ = inwardZ; }
       inp.move = false; if (EL[f.el].t3 && EL[f.el].t3.self) inp.t3 = false; primaryPlan = false;

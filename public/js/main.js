@@ -257,7 +257,7 @@ net.on('welcome', () => {
 });
 net.on('joined', (id, p) => {
   addFighter({ id, num: p.slot | 0, name: p.name, el: p.el, color: p.color }, false); hud.feed(String(p.name) + ' entered the court');
-  if (net.isHost()) { setBots(botWant, botSkill); setTimeout(() => { ctx.spells && ctx.spells.syncFor && ctx.spells.syncFor(id); ctx.match && ctx.match.sync && ctx.match.sync(id); }, 500); }
+  if (net.isHost()) { setBots(botWant, botSkill); setTimeout(() => { ctx.spells && ctx.spells.syncFor && ctx.spells.syncFor(id); ctx.match && ctx.match.sync && ctx.match.sync(id); lotus.syncFor(id); }, 500); }
 });
 net.on('left', (id) => { const f = ctx.fighters.find((q) => q.id === id); if (f) hud.feed(f.name + ' left'); removeFighter(id); for (const q of [...ctx.fighters]) if (q.bot && !q.local && q.owner === id) removeFighter(q.id); if (net.isHost()) setBots(botWant, botSkill); });
 net.on('state', (id, s) => {

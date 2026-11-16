@@ -104,8 +104,37 @@ export function createLotus(ctx) {
     }
   }
 
-  // another browser's fighter took lotus i at its shared-clock time t
+  // the lotus a bot (or anything) should walk to: the nearest one that is ready now and within maxD metres, or null. Returns the
+  // entry of `positions` itself (x, y, z), so nothing is allocated per call.
+  function nearestReady(x, z, maxD = 1e9) {
+    const st = settings();
+    if (!(phase() === 'fight' || phase() === 'warmup') || st.pickups === false) return null;
+    const now = ctx.net.now();
+    let best = null, bd = maxD * maxD;
+    for (let i = 0; i < positions.length; i += 1) {
+      if (!lotusReady(takenAt[i], now, LOTUS_RESPAWN)) continue;
+      const d = (positions[i].x - x) ** 2 + (positions[i].z - z) ** 2;
+      if (d < bd) { bd = d; best = positions[i]; }
+    }
+    return best;
+  }
+
+  // host only: tell one late joiner which lotuses are taken (the state of every one, as shared-clock times; null = never taken)
+  function syncFor(to) {
+    if (!ctx.net.isHost() || typeof to !== 'string' || !to || to.length > 128) return;
+    ctx.net.ev('lotus', { to, s: takenAt.map((t) => (Number.isFinite(t) ? t : null)) });
+  }
+
+  // another browser's fighter took lotus i at its shared-clock time t; or the host's full state for a late joiner (ev.s)
   function onNet(ev) {
+    if (ev && typeof ev === 'object' && Array.isArray(ev.s)) {
+      if (ev.from !== ctx.net.hostId || ev.s.length !== positions.length) return;      // only the host's word, one slot per lotus
+      const now = ctx.net.now();
+      for (const t of ev.s) if (t !== null && (!Number.isFinite(t) || t < now - 120 || t > now + 60)) return;      // a round start sets t up to LOTUS_FIRST ahead
+      for (let i = 0; i < positions.length; i += 1) takenAt[i] = ev.s[i];
+      lastPhase = phase();      // this is the state for the phase we are in: do not let the next frame reset it
+      return;
+    }
     if (!ev || typeof ev !== 'object' || !Number.isInteger(ev.i) || ev.i < 0 || ev.i >= positions.length) return;
     const now = ctx.net.now();
     if (!Number.isFinite(ev.t) || Math.abs(ev.t - now) > 5) return;
@@ -117,5 +146,5 @@ export function createLotus(ctx) {
     for (const f of flowers) f.dispose();
   }
 
-  return { update, onNet, positions, dispose, get takenAt() { return takenAt; } };
+  return { update, onNet, nearestReady, syncFor, positions, dispose, get takenAt() { return takenAt; } };
 }

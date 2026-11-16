@@ -11,6 +11,7 @@ import { createSpells } from '../public/js/spells.js';
 import { createMatch } from '../public/js/match.js';
 import { newFighter, attachController } from '../public/js/player.js';
 import { createBot, navFor } from '../public/js/bot.js';
+import { createLotus } from '../public/js/lotus.js';
 import { raycast } from '../public/js/physics.js';
 import { COMBOS, EL, MELEE } from '../public/js/elements.js';
 
@@ -157,7 +158,7 @@ export function runMatch(options = {}) {
   const oldRandom = Math.random;
   Math.random = rngFor(seed);
   let time = 0, frame = 0, nextTrace = 0, koCount = 0, selfRingouts = 0, friendlyDamage = 0, stuckSeconds = 0, livingBotSeconds = 0;
-  let wallPushSeconds = 0, botWallMs = 0;
+  let wallPushSeconds = 0, botWallMs = 0, lotusTakes = 0, lotus = null;
   const nF = els.length, damageBy = Object.create(null), counts = Object.create(null);
   const prevDash = new Array(nF).fill(false), prevGuard = new Array(nF).fill(false), prevJump = new Array(nF).fill(false), prevGrab = new Array(nF).fill(false);
   const prevFly = new Array(nF).fill(false), flyFocus0 = new Float64Array(nF), lastDamageKind = new Array(nF).fill(null);
@@ -182,7 +183,7 @@ export function runMatch(options = {}) {
 
   const net = {
     id: 'host', isHost: () => true, count: () => els.length, now: () => time,
-    ev: noop, setRoom: noop,
+    ev: (t) => { if (t === 'lotus') lotusTakes++; }, setRoom: noop,
   };
   const ctx = {
     scene, cam: null, net, arena, fx, sfx, hud, now: () => time,
@@ -206,6 +207,7 @@ export function runMatch(options = {}) {
   };
   ctx.spells = createSpells(ctx);
   ctx.match = createMatch(ctx);
+  if (options.lotus) lotus = ctx.lotus = createLotus(ctx);      // health lotuses and regeneration, as in the game (off by default: the tuned bot levels were measured without them)
   ctx.spells.clear(); arena.destruct?.reset?.(); arena.resetBreakables?.();
   if (D && Array.isArray(D.list)) for (let i = 0; i < D.list.length; i++) assert.ok(!D.list[i].broken && D.list[i].stage === 0, `${arenaId} prop ${i} was not whole at match start`);
   arena.update?.(0, 0, ctx.fighters);
@@ -241,6 +243,8 @@ export function runMatch(options = {}) {
         ctx.respawn(ctx.fighters[i], i);      // neighbouring spawns: on the round-4 ring (12 spawns, ~46 m courts) opposite ones are 65 m apart and a 48 s probe is spent walking
       }
     } else ctx.match.start({ mode, bots: 0, skill: 1 });
+    if (Number.isFinite(options.hp0)) for (const q of ctx.fighters) q.hp = options.hp0;
+    if (lotus && options.regen === false) ctx.match.state.settings = { ...(ctx.match.state.settings || {}), regen: false };
     for (let i = 0; i < ctx.fighters.length; i++) for (let j = i + 1; j < ctx.fighters.length; j++) {
       const a = ctx.fighters[i].b, b = ctx.fighters[j].b;
       assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > .1, `fighters ${i} and ${j} shared a spawn`);
@@ -314,6 +318,7 @@ export function runMatch(options = {}) {
         } else prevFly[i] = false;
       }
       ctx.spells.update(DT);
+      if (lotus) lotus.update(DT);
       arena.update(DT, time, ctx.fighters);
       if (!practice) ctx.match.update(DT);
       if (time + 1e-9 >= nextPressure) {
@@ -415,7 +420,7 @@ export function runMatch(options = {}) {
       seed, arena: arenaId, els: els.slice(), skills: skills.slice(), mode, time, frames: frame + 1, wallMs,
       msPerFrame: wallMs / Math.max(1, frame + 1), botMsPerFrame: botWallMs / Math.max(1, frame + 1), phase: ctx.match.state.phase,
       winnerTeam: ctx.match.state.winner, winnerIndex, koCount, selfRingouts, friendlyDamage, stuckSeconds, livingBotSeconds,
-      wallPushSeconds, damageBy, counts, koLog, idleMax, idleLog, wallPushLog,
+      wallPushSeconds, lotusTakes, damageBy, counts, koLog, idleMax, idleLog, wallPushLog,
       pressure: { dmgTaken: Array.from(dmgTaken), aliveSec: Array.from(aliveSec), firstKO: Array.from(firstKO), onHist },
       ended: practice ? true : ctx.match.state.phase === 'roundEnd' || ctx.match.state.phase === 'matchEnd',
       koFinish: !practice && ctx.match.state.phase === 'roundEnd' && koCount > 0 && time < 153 - DT,

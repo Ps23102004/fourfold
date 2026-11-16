@@ -32,7 +32,7 @@ function setup(settings = {}, phase = 'warmup') {
   const scene = new THREE.Scene(), sent = [], clock = { t: 100 };
   const arena = { spawns: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ x: Math.cos(i * .785) * 12, y: 0, z: Math.sin(i * .785) * 12, yaw: 0 })), groundAt: () => 0, killY: -20 };
   const mk = (id, hp, local = true) => ({ id, local, alive: true, hp, b: { x: 99, y: 0, z: 99 }, status: { frozen: 0 }, heal(v) { const h0 = this.hp; this.hp = Math.min(100, this.hp + v); return this.hp - h0; } });
-  const ctx = { scene, arena, fighters: [], me: null, net: { now: () => clock.t, ev: (t, d) => sent.push([t, d]), isHost: () => true }, match: { state: { phase, settings } }, fx: null, sfx: null, hud: null };
+  const ctx = { scene, arena, fighters: [], me: null, net: { now: () => clock.t, ev: (t, d) => sent.push([t, d]), isHost: () => true, hostId: 'host' }, match: { state: { phase, settings } }, fx: null, sfx: null, hud: null };
   const lotus = createLotus(ctx);
   const run = (sec) => { for (let i = 0; i < Math.round(sec * 60); i++) { clock.t += 1 / 60; lotus.update(1 / 60); } };
   return { ctx, lotus, sent, clock, mk, run };
@@ -90,6 +90,41 @@ function setup(settings = {}, phase = 'warmup') {
   const g = s.mk('a', 30); const p = s.lotus.positions[0]; g.b = { x: p.x, y: p.y, z: p.z }; s.ctx.fighters.push(g); s.run(1 / 60);
   ok(g.hp < 40, 'a lotus taken elsewhere is not available here');
   s.lotus.dispose(); ok(s.ctx.scene.children.length === 0, 'dispose removes the lotuses');
+}
+
+// 5. nearestReady: the bots' way to the next lotus
+{
+  const s = setup(); s.run(1 / 60); const P = s.lotus.positions;
+  const p0 = P[0], q = s.lotus.nearestReady(p0.x + .5, p0.z);
+  ok(q === P[0], 'nearestReady: the lotus beside you');
+  ok(s.lotus.nearestReady(p0.x, p0.z, .1) === P[0] && s.lotus.nearestReady(p0.x + 50, p0.z + 50, 5) === null, 'nearestReady: respects the range');
+  s.lotus.onNet({ i: 0, t: s.clock.t });
+  const q2 = s.lotus.nearestReady(p0.x, p0.z); ok(q2 !== P[0] && q2 !== null, 'nearestReady: skips a taken lotus');
+  for (let i = 1; i < P.length; i++) s.lotus.onNet({ i, t: s.clock.t });
+  ok(s.lotus.nearestReady(p0.x, p0.z) === null, 'nearestReady: null when all are taken');
+  s.run(LOTUS_RESPAWN + .5); ok(s.lotus.nearestReady(p0.x, p0.z) === P[0], 'nearestReady: ready again after the respawn');
+  const off = setup({ pickups: false }); ok(off.lotus.nearestReady(0, 0) === null, 'nearestReady: null with pickups off');
+  const cd = setup({}, 'countdown'); ok(cd.lotus.nearestReady(0, 0) === null, 'nearestReady: null while the round is frozen');
+}
+
+// 6. a late joiner is told which lotuses are taken
+{
+  const h = setup({}, 'fight'); h.run(1 / 60); h.run(LOTUS_FIRST + 1);      // the host: a round under way, lotuses ready
+  h.lotus.onNet({ i: 1, t: h.clock.t }); h.lotus.onNet({ i: 3, t: h.clock.t - 5 });
+  h.sent.length = 0; h.lotus.syncFor('joiner');
+  ok(h.sent.length === 1 && h.sent[0][0] === 'lotus' && h.sent[0][1].to === 'joiner' && h.sent[0][1].s.length === 4, 'host: one targeted sync message');
+  const msg = { ...h.sent[0][1], from: 'host', t: 'lotus' };
+  const j = setup({}, 'fight'); j.clock.t = h.clock.t; j.run(1 / 60);      // the joiner: starts a round of its own (nothing taken yet)
+  j.lotus.onNet(msg);
+  ok(j.lotus.takenAt[1] === h.lotus.takenAt[1] && j.lotus.takenAt[3] === h.lotus.takenAt[3], 'joiner: sees the taken lotuses');
+  ok(j.lotus.nearestReady(j.lotus.positions[1].x, j.lotus.positions[1].z) !== j.lotus.positions[1], 'joiner: a taken lotus is not offered');
+  j.run(1 / 60); ok(j.lotus.takenAt[1] === h.lotus.takenAt[1], 'joiner: the next frame does not wipe it (same phase)');
+  const fresh = setup({}, 'fight'); fresh.clock.t = h.clock.t; fresh.lotus.onNet(msg);      // synced BEFORE its first frame, in a fight: must survive the round-start reset
+  fresh.run(1 / 60); ok(fresh.lotus.takenAt[1] === h.lotus.takenAt[1], 'joiner: a sync that arrives before the first frame survives it');
+  const bad = setup({}, 'fight'); bad.run(1 / 60); const before = JSON.stringify(bad.lotus.takenAt);
+  for (const m of [{ ...msg, from: 'someone' }, { ...msg, s: [1, 2] }, { ...msg, s: [NaN, null, null, null] }, { ...msg, s: [bad.clock.t + 9999, null, null, null] }, { ...msg, s: 'abcd' }]) bad.lotus.onNet(m);
+  ok(JSON.stringify(bad.lotus.takenAt) === before, 'joiner: a sync not from the host, or malformed, is ignored');
+  const guest = setup(); guest.ctx.net.isHost = () => false; guest.sent.length = 0; guest.lotus.syncFor('x'); ok(guest.sent.length === 0, 'a guest never sends the sync');
 }
 
 console.log(fails ? `\n${fails} of ${n} FAILED` : `\nall lotus checks passed (${n})`);
