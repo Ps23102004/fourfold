@@ -63,9 +63,9 @@ const BUILD = {
       [new THREE.TorusGeometry(.045, .01, 6, 12).translate(0, 1.0, 0), 'gold'], [new THREE.SphereGeometry(.03, 8, 6).translate(0, -.42, 0), 'gold']], len: 1.62 };
   },
   parashu(THREE) {
-    const head = flat(THREE, [[.02, .66], [.3, .84], [.34, .98], [.3, 1.12], [.02, 1.0], [.02, .66]], .02);
-    return { parts: [[cyl(THREE, .022, .024, -.22, 1.06), 'wood'], [cyl(THREE, .03, .03, -.24, -.18), 'gold'], [head, 'steel'], [cone(THREE, .03, 1.02, 1.22, 6), 'iron'], [cyl(THREE, .034, .034, .72, .78), 'gold'], [cyl(THREE, .034, .034, .96, 1.02), 'gold'],
-      [new THREE.BoxGeometry(.012, .3, .03).translate(.31, .98, 0), 'glow']], len: 1.22 };
+    const head = flat(THREE, [[.02, .6], [.16, .62], [.28, .7], [.36, .82], [.4, .96], [.37, 1.1], [.28, 1.2], [.16, 1.25], [.02, 1.22], [.02, 1.0], [.1, .96], [.02, .9]], .02);      // a bearded axe: a crescent edge, the beard hooked back to the shaft
+    return { parts: [[cyl(THREE, .022, .024, -.22, 1.06), 'wood'], [cyl(THREE, .03, .03, -.24, -.18), 'gold'], [head, 'steel'], [cone(THREE, .03, 1.2, 1.25, 6), 'iron'], [cyl(THREE, .034, .034, .72, .78), 'gold'], [cyl(THREE, .034, .034, .96, 1.02), 'gold'],
+      [new THREE.BoxGeometry(.012, .42, .03).translate(.385, .96, 0), 'glow']], len: 1.25 };
   },
   chakra(THREE) {
     // the disc stands in the plane of the shaft; the fist holds its lower rim

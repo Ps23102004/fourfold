@@ -206,3 +206,30 @@ Sol (GPT-6.1) reviewed sections 1 to 8 against the code; the findings that were 
 11. **Noose minimum range** 1.0 m (fighters touch at 0.8 m, so a 0.6 m dead zone could never matter; no hit closer than that); the spear has none. Guard break per hit on the mace (0.20) and axe (0.30) applies only to a foe
     that is guarding (as `breakGuard` does today), not as a stun.
 12. **Hit-stop** only on finishers, and on ordinary blows only for the heavy weapons (gada, parashu): a mash of light blows at 8 hits a second would otherwise freeze the models a quarter of the time. (Found while wiring it, not in the Sol review.)
+
+## 10. What was built (2026-11-16) and how it was checked
+Commits (local, nothing pushed): baseline `016b1ba`; lotus seeking + late-join sync; strike assist; `weapons.js` + `effBlow`; weapons phase 1 (wiring, selection, network, models);
+kicks; effects, bots, move list; review fixes; Qwen helpers. Run `git log --oneline` for the list.
+
+- **Strike assist (the measured mash problem).** `tools/mash.mjs fire`, before: every Strike press from 2.4 m and beyond was a ranged bolt (0 blows, 11 bolts at 2.4 / 3.0 / 3.6 / 4.5 m).
+  After: 17 to 19 blows and a finisher from 1.4 m to 3.6 m at 8 Hz, bolts again at 4.5 m. `tools/test-mash.mjs` (108 checks, six devas, 4 and 8 Hz). People only: bots keep the tuned ranges.
+- **Weapons.** 11 weapons in 6 kits (`weapons.js`), 9 code-built bodies (`weapons-mesh.js`; the vajra and danda are the baked relics), chosen on the deva screen (cards with a speed / power / reach strip,
+  remembered per deva), changed with B in the warm-up, validated by the server against the deva's kit, shown to everyone (`join`, `pick`, `joined`, `welcome`, bot snapshots).
+  Damage, push, reach, arc, guard break and finisher riders come from `effBlow(el, weapon, k)` on the attacker's and the victim's client (the caster's own record; the cast carries no weapon).
+  Two real browsers (`tools/e2e-multiplayer.mjs`) check that each sees the other's weapon and mesh, that a pick relays, that a foreign weapon is refused, and that the victim's client takes the
+  khanda's 7 damage from the attacker's blow.
+- **Kicks.** X / mouse back / pad Share. Front Kick, Sweep, Roundhouse, Axe Kick, Side Kick; strings K, LK, LLK, LLLK, KK; free of focus; never scaled by the weapon; a whiff is a whiff.
+  `tools/test-kicks.mjs` (29): the matcher, every string in play, no focus cost, whiff, step-in. The air `K` is the old Dive Kick and costs the strike's 4 focus (the one exception).
+- **Feel.** Swing trail from the weapon tip, hit sparks by weight, weapon sound families with a different pitch per blow, shake by weight, hit-stop on finishers and for heavy weapons (`feel.js`, `tools/test-feel.mjs`).
+- **Bots** read the weapon's reach; armed bots end strings with kicks (13 kicks in 6 free-for-alls in `tools/test-weapon-play.mjs`); bots get a random weapon of their deva in the game and none in the sim.
+- **Balance** (`tools/balance-weapons.mjs --seeds=8..10`, Hard bots, mirror duels, three realms): after one retune (bow melee 0.80/0.80 and arrows x1.3 at cooldown x1.12; chakra 0.84, arc 120) every
+  weapon sits between 33% and 63% (lowest: Indra's bow 33%, highest: Vayu's chakra 63%; the unarmed baseline between 42% and 67%). Bots do not play archers well, so the bow numbers say little about people.
+- **Bot levels untouched.** `tools/test-bots.mjs` (unarmed sim) gives the stand-in person Easy 75.0%, Normal 45.8%, Hard 28.5%, Master 4.2%: the same numbers as before this round.
+
+### Not done, or done only in part
+- The weapons' own **Signature enders** (a different act and trail per weapon) are not built: a weapon changes the ender's numbers (damage, push, arc, stun, root) but the act is the deva's.
+- Trails use the staff style for every weapon (one width and length); `weapons.js` carries `trail` data that nothing reads yet. The bow's arrows are the deva's bolts (no arrow mesh in flight).
+- **Direction variants** of Strike (a forward or backward press giving another blow) were not built; the kick tokens are the variants.
+- `validCast` ties every cast to its caster's element, and melee casts to their owner; the other casts' owner check broke `test-spells.mjs`'s relay harness and was left as it was.
+- Kailash: a hurt bot cannot reliably reach a lotus across the ring's gap (the 1.5 m walk map and the edge back-off); it is reported, not asserted, in `tools/test-bot-lotus.mjs`.
+- Untested: a real gamepad (Share as Kick, no pad scoreboard key now), the mouse back button in a real browser, and online play over the internet (only two pages on one machine).
