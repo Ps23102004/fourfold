@@ -1,0 +1,835 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FOURFOLD effects gallery</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1d1830; overflow: hidden; font: 14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; color: #f4ece2; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 16px; top: 14px; max-width: min(560px, calc(100vw - 32px)); pointer-events: none; text-shadow: 0 1px 3px #000a; }
+  #title { font-size: 22px; font-weight: 700; letter-spacing: .02em; }
+  #desc { margin-top: 4px; opacity: .92; }
+  #track { margin-top: 8px; font-size: 12px; opacity: .75; }
+  #stats { position: fixed; right: 12px; bottom: 10px; font: 12px/1.35 ui-monospace, Menlo, monospace; background: #0008; padding: 6px 9px; border-radius: 6px; white-space: pre; pointer-events: none; }
+  #help { position: fixed; left: 16px; bottom: 10px; font-size: 12px; opacity: .6; pointer-events: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="hud"><div id="title">FOURFOLD effects</div><div id="desc"></div><div id="track"></div></div>
+<div id="stats"></div>
+<div id="help">#el=fire|water|earth|wind|storm|shade · #only=wrath|combos|finishers|emotes|mounts|props|flames|moves|flight|melee|grab|stress|shots|constructs|zones|status|reactions|ults|hazards · #t=seconds · #night · #lights=2..12 · keys: N night, L effect lights off/on · drag to orbit</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createVfx } from './js/vfx.js';
+import { createFlames } from './js/flames.js';
+import { createDestruct } from './js/destruct.js';
+import { EL } from './js/elements.js';
+
+// ------------------------------------------------------------------ renderer and stage
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.info.autoReset = false;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 400);
+camera.position.set(-1, 8.5, 19);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.6, 0); controls.enableDamping = true; controls.update();
+
+{ // dusk sky gradient
+  const c = document.createElement('canvas'); c.width = 4; c.height = 256;
+  const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, '#231c46'); gr.addColorStop(0.45, '#6b3f6e'); gr.addColorStop(0.75, '#c86a5e'); gr.addColorStop(1, '#f2a35e');
+  g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; scene.background = t;
+  scene.fog = new THREE.Fog(0x7d5370, 45, 140);
+}
+{ // stone floor: flagstones painted on a canvas
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  g.fillStyle = '#4b4743'; g.fillRect(0, 0, S, S);
+  const rows = 6;
+  for (let r = 0; r < rows; r++) {
+    let x = (r % 2) * -40;
+    while (x < S) {
+      const w = 60 + Math.random() * 70, h = S / rows, v = 112 + Math.random() * 30 | 0;
+      g.fillStyle = `rgb(${v},${v - 6},${v - 14})`; g.fillRect(x + 3, r * h + 3, w - 6, h - 6);
+      for (let i = 0; i < 40; i++) { const d = Math.random() * 20 - 10; g.fillStyle = `rgba(${v + d},${v + d - 6},${v + d - 14},0.6)`; g.fillRect(x + 3 + Math.random() * (w - 10), r * h + 3 + Math.random() * (h - 10), 4 + Math.random() * 10, 3 + Math.random() * 8); }
+      x += w;
+    }
+  }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(10, 10); tex.anisotropy = 8;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.MeshStandardMaterial({ color: 0x9a9088, map: tex, roughness: 0.95 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  const grid = new THREE.GridHelper(90, 45, 0x000000, 0x000000); grid.material.transparent = true; grid.material.opacity = 0.12; grid.position.y = 0.005; scene.add(grid);
+}
+const sun = new THREE.DirectionalLight(0xffc690, 2.4);
+sun.position.set(-18, 22, 12); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -25, right: 25, top: 25, bottom: -25, near: 1, far: 80 }); sun.shadow.bias = -0.0005;
+const hemi = new THREE.HemisphereLight(0x8b9cff, 0x4a3a33, 0.9);
+scene.add(sun, hemi);
+// #night: a dark court (the lava hall, the moonlit shore) where the effects' own light carries the scene; key N toggles.
+// #lights=N: point lights the effects may use (quality tiers: low 6, medium 8, high 10, ultra 12); key L toggles them off for A/B.
+const H0 = new URLSearchParams(location.hash.slice(1));
+let night = H0.has('night'), fxLightsOff = false;
+scene.userData.fxLights = Math.max(2, Math.min(12, parseInt(H0.get('lights'), 10) || 10));
+function applyLook() { sun.intensity = night ? 0.12 : 2.4; hemi.intensity = night ? 0.12 : 0.9; scene.fog.color.set(night ? 0x120c18 : 0x7d5370); scene.backgroundIntensity = night ? 0.15 : 1; }
+addEventListener('keydown', (e) => { if (e.code === 'KeyN') { night = !night; applyLook(); } if (e.code === 'KeyL') fxLightsOff = !fxLightsOff; });
+applyLook();
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.35, 0.6, 0.9));
+composer.addPass(new OutputPass());
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
+
+// ------------------------------------------------------------------ fake game state
+const sp = { shots: [], constructs: [], zones: [], events: [] };
+const fighters = [];
+let shake = 0;
+const fx = { addShake(a) { shake = Math.min(1, shake + a); }, sparks() {}, dust() {}, ring() {} };
+// the arena hazards (ROUND3.md section 4) sit off to the side: a lava pool and a sheet of ice
+const LAVA = { x0: 12, x1: 17, z0: -3, z1: 3, y: 0 }, ICEZ = { x0: 12, x1: 17, z0: 5, z1: 11, y: 0 };
+const ctx = { scene, cam: camera, spells: sp, fighters, fx, arena: { groundAt: () => 0, lava: [LAVA], ice: [ICEZ] }, now: () => clock };
+for (const [h, c, e] of [[LAVA, 0x3a0d02, 0xff4a10], [ICEZ, 0xb8dcef, 0x0]]) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(h.x1 - h.x0, h.z1 - h.z0), new THREE.MeshStandardMaterial({ color: c, emissive: e, emissiveIntensity: e ? 0.7 : 0, roughness: e ? 0.6 : 0.08, metalness: 0 }));
+  m.rotation.x = -Math.PI / 2; m.position.set((h.x0 + h.x1) / 2, 0.012, (h.z0 + h.z1) / 2); scene.add(m);
+}
+const vfx = createVfx(scene, ctx);
+let clock = 0, nextId = 1;
+
+const COLORS = { fire: '#ff6a1c', water: '#2a9df4', earth: '#c9a15a', wind: '#b8f2d8', storm: '#ffd84a', shade: '#7a3cff' };
+const capsuleGeo = new THREE.CapsuleGeometry(0.38, 1.05, 6, 14);
+function makeFighter(el, x, z, yaw) {
+  const mesh = new THREE.Mesh(capsuleGeo, new THREE.MeshStandardMaterial({ color: new THREE.Color(COLORS[el]).multiplyScalar(0.55), roughness: 0.6 }));
+  mesh.castShadow = true; scene.add(mesh);
+  const f = { id: 'demo' + nextId, num: nextId++ % 8, el, color: COLORS[el], local: true, alive: true, hp: 100, focus: 100, ult: 0, charge: 0, yaw, pitch: 0, act: 'idle', at: 0,
+    b: { x, y: 0, z, vx: 0, vy: 0, vz: 0, r: 0.4, h: 1.8, onGround: true },
+    status: { burn: 0, chill: 0, frozen: 0, stun: 0, down: 0, slow: 0, inv: 0, guard: 0, wet: 0, fly: 0, armor: 0, blaze: 0, veil: 0, held: 0, hold: 0, mark: 0, root: 0, mantle: 0, mirror: 0 }, mesh };
+  f.handPos = (side, out) => limb(f, side, out);
+  f.footPos = (side, out) => limb(f, 2 + side, out);
+  f.chestPos = (out) => out.set(f.b.x, f.b.y + 1.25, f.b.z);
+  f.headPos = (out) => out.set(f.b.x, f.b.y + 1.7, f.b.z);
+  fighters.push(f);
+  return f;
+}
+// stand-in limbs that move during the blows, so the melee trails have something to follow
+const STRIKE = { jabL: 0, ppalm: 0, jabR: 1, upper: 1, lunge: 1, mkick: 3, airkick: 3, staffL: 1, staffR: 1, staffSpin: 1 };
+function limb(f, w, out) {
+  const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw), sd = (w & 1) ? -1 : 1, lx = Math.cos(f.yaw) * sd, lz = -Math.sin(f.yaw) * sd, b = f.b;
+  const ext = f.at < 0.16 ? f.at / 0.16 : Math.max(0, 1 - (f.at - 0.16) / 0.25), hit = STRIKE[f.act] === w || (f.act === 'ppalm' && w < 2);
+  if (w < 2) {
+    let fw = 0.32, up = 1.2, lat = 0.27;
+    if (f.status.fly || f.act === 'grab' || f.act === 'hold' || f.act === 'hurl' || f.act === 'gslam') { fw = 0.5; up = 1.25; lat = 0.2; }
+    if (hit) { fw += 0.6 * ext; lat -= 0.15 * ext; up = f.act === 'upper' ? 0.95 + 0.95 * ext : 1.35; }
+    return out.set(b.x + fx * fw + lx * lat, b.y + up, b.z + fz * fw + lz * lat);
+  }
+  if (hit && f.act === 'mkick') { const a = -1.6 + 3.2 * Math.min(1, f.at / 0.3), r = 0.85 * Math.max(ext, 0.3); return out.set(b.x + (fx * Math.cos(a) + lx * Math.sin(a)) * r, b.y + 0.95, b.z + (fz * Math.cos(a) + lz * Math.sin(a)) * r); }
+  if (hit) return out.set(b.x + fx * (0.2 + 0.7 * ext) + lx * 0.1, b.y + 0.3 + 0.5 * ext, b.z + fz * (0.2 + 0.7 * ext) + lz * 0.1);
+  return out.set(b.x + lx * 0.13, b.y + 0.08, b.z + lz * 0.13);
+}
+function setAct(f, a) { f.act = a; f.at = 0; }
+function clearAll() {
+  sp.shots.length = 0; sp.constructs.length = 0; sp.zones.length = 0;
+  for (const f of fighters) scene.remove(f.mesh);
+  fighters.length = 0;
+}
+function ev(type, el, x, y, z, extra) { sp.events.push(Object.assign({ type, el, kind: '', pow: 1, x, y, z }, extra)); }
+const R0 = { bolt: [0.17, 0.26, 0.34], slash: [0.2, 0.3, 0.38], lance: [0.3, 0.32, 0.4], orb: [0.3, 0.32, 0.42], boulder: [0.45, 0.55, 0.7], gust: [0.8, 0.9, 1.3] };
+function shoot(el, kind, pow, ox, oy, oz, tx, ty, tz, speed, extra) {
+  const dx = tx - ox, dy = ty - oy, dz = tz - oz, d = Math.hypot(dx, dy, dz) || 1;
+  const s = Object.assign({ id: nextId++, el, kind, owner: 'demo', team: 0, pow, x: ox, y: oy, z: oz, vx: dx / d * speed, vy: dy / d * speed, vz: dz / d * speed,
+    r: (R0[kind] || R0.bolt)[pow - 1], age: 0, life: 3, molten: false, lit: false }, extra);
+  if (kind === 'boulder' || kind === 'meteor') {   // ballistic arc onto the target
+    const flat = Math.hypot(dx, dz), T = flat / speed;
+    s.vx = dx / T; s.vz = dz / T; s.vy = dy / T + 0.5 * 28 * T; s.grav = true;
+  }
+  sp.shots.push(s); ev('cast', el, ox, oy, oz, { pow, kind });
+  return s;
+}
+function wall(el, kind, x, z0, n, opts = {}) {
+  const pieces = [];
+  for (let i = 0; i < n; i++) {
+    const c = Object.assign({ id: nextId++, gid: 1, el, kind, owner: 'demo', team: 1, x, y: 0, z: z0 + i, w: 0.8, h: 3.5, d: 1, hp: 60, maxHp: 60, age: 0, life: 99, rise: 0, delay: i * 0.06 }, opts);
+    sp.constructs.push(c); pieces.push(c);
+  }
+  ev('spawn', el, x, 0, z0 + n / 2, { kind });
+  return pieces;
+}
+function zone(kind, el, x, z, r, life, extra) {
+  const zz = Object.assign({ id: nextId++, kind, el, owner: 'demo', team: 0, x, y: 0, z, r, h: 0, age: 0, life, pow: 1 }, extra);
+  sp.zones.push(zz); ev('spawn', el, x, 0, z, { kind });
+  return zz;
+}
+const removeFrom = (arr, o) => { const i = arr.indexOf(o); if (i >= 0) arr.splice(i, 1); };
+
+// shots fly, hit walls / ground / fighters, clash with each other; constructs rise; zones age
+function simulate(dt, act) {
+  for (const c of [...sp.constructs]) {
+    c.age += dt; c.rise = Math.min(1, Math.max(0, (c.age - (c.delay || 0)) / 0.25));
+    if (c.age > c.life) { ev('expire', c.el, c.x, c.y, c.z, { kind: c.kind, id: c.id }); removeFrom(sp.constructs, c); }
+  }
+  for (const z of [...sp.zones]) {
+    z.age += dt; if (z.vx) z.x += z.vx * dt;
+    if (z.age > z.life) { ev('expire', z.el, z.x, z.y, z.z, { kind: z.kind, id: z.id }); removeFrom(sp.zones, z); }
+  }
+  const shots = sp.shots;
+  for (const s of [...shots]) {
+    if (!shots.includes(s)) continue;
+    if (s.wait > 0) { s.wait = Math.max(0, s.wait - dt); continue; }   // Rock Barrage: hovering beside the caster
+    s.age += dt;
+    if (s.grav) s.vy -= 28 * dt;
+    s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+    if (s.kind === 'ring') s.r = Math.min(6, 6 * s.age / s.life);
+    if (s.kind === 'clap') s.r = 0.5 + 5.5 * Math.min(1, s.age / 0.35);
+    if (s.age > s.life) { removeFrom(shots, s); if (s.kind === 'meteor' && act.onLand) act.onLand(s); continue; }
+    if (s.kind === 'ring' || s.kind === 'cone' || s.kind === 'wave' || s.kind === 'whip' || s.kind === 'clap' || s.kind === 'elephant') continue;
+    if (act.shotTick && act.shotTick(s) === false) continue;
+    let gone = false;
+    for (const c of sp.constructs) {
+      if (c.rise < 0.4) continue;
+      const hw = c.w / 2 + s.r, hd = c.d / 2 + s.r;
+      if (s.x > c.x - hw && s.x < c.x + hw && s.z > c.z - hd && s.z < c.z + hd && s.y > c.y - s.r && s.y < c.y + c.h * c.rise + s.r) {
+        const nx = -Math.sign(s.vx) || 0;
+        if (s.el === 'fire' && c.kind === 'ice') { ev('melt', 'water', c.x, c.y + 1.5, c.z, { id: c.id, kind: 'ice' }); removeFrom(sp.constructs, c); zone('slick', 'water', c.x, c.z, 1.6, 3); }
+        else {
+          ev('impact', s.el, s.x, s.y, s.z, { pow: s.pow, kind: s.kind, nx, ny: 0, nz: 0, id: s.id });
+          c.hp -= 12 * s.pow * (s.kind === 'boulder' ? 3 : 1);
+          if (c.hp <= 0) { ev('break', c.el, c.x, c.y, c.z, { id: c.id, kind: c.kind }); removeFrom(sp.constructs, c); }
+        }
+        removeFrom(shots, s); gone = true; break;
+      }
+    }
+    if (gone) continue;
+    for (const f of fighters) {
+      if (s.owner === f.id) continue;
+      const dx = s.x - f.b.x, dz = s.z - f.b.z;
+      if (dx * dx + dz * dz < (0.45 + s.r) ** 2 && s.y > f.b.y && s.y < f.b.y + 1.9) {
+        if (f.status.guard > 0 || f.status.veil > 0) { ev('reflect', f.el, s.x, s.y, s.z, { pow: s.pow, nx: -Math.sign(s.vx), ny: 0, nz: 0 }); s.vx = -s.vx; s.vz = -s.vz; s.owner = f.id; s.el = f.el; }
+        else { ev('hit', s.el, s.x, s.y, s.z, { pow: s.pow, kind: s.kind, nx: -Math.sign(s.vx), ny: 0, nz: 0 }); removeFrom(shots, s); }
+        gone = true; break;
+      }
+    }
+    if (gone) continue;
+    for (const o of shots) {
+      if (o === s || o.team === s.team || o.kind === 'ring' || o.kind === 'cone' || o.kind === 'wave') continue;
+      if (Math.hypot(o.x - s.x, o.y - s.y, o.z - s.z) < s.r + o.r + 0.2) {
+        const x = (o.x + s.x) / 2, y = (o.y + s.y) / 2, z = (o.z + s.z) / 2;
+        ev('clash', s.el, x, y, z, { pow: s.pow });
+        if (act.onClash) act.onClash(s, o, x, y, z);
+        removeFrom(shots, s); removeFrom(shots, o); gone = true; break;
+      }
+    }
+    if (gone) continue;
+    if (s.y < 0.05) {
+      ev('impact', s.el, s.x, 0, s.z, { pow: s.pow, kind: s.kind, nx: 0, ny: 1, nz: 0 });
+      removeFrom(shots, s);
+      if (s.kind === 'meteor' && act.onLand) act.onLand(s);
+    }
+  }
+}
+
+// ------------------------------------------------------------------ the showcase
+const ELS = ['fire', 'water', 'earth', 'wind'];
+const NAME = { fire: 'Fire', water: 'Water', earth: 'Earth', wind: 'Wind', storm: 'Storm', shade: 'Shade' };
+const PRIMARY = { fire: 'bolt', water: 'bolt', earth: 'bolt', wind: 'slash' };
+const HEAVY = { fire: 'lance', water: 'orb', earth: 'boulder', wind: 'gust' };
+const SPEED = { fire: 36, water: 30, earth: 26, wind: 46 };
+const HEAVY_SPEED = { fire: 44, water: 30, earth: 22, wind: 34 };
+const acts = [];
+// act: {name, el, els (for filtering), cat, dur, desc, start(), tick(t, dt), at: [[time, fn]...], onClash, onLand, shotTick}
+function act(a) { a.els = a.els || [a.el]; a.at = (a.at || []).sort((p, q) => p[0] - q[0]); acts.push(a); return a; }
+
+for (const el of ELS) {
+  const N = NAME[el];
+  // strikes and heavies into a stone wall
+  act({ name: `${N}: strike string and heavy (pow 1, 2, 3)`, el, cat: 'shots', dur: 5,
+    desc: `Three pow-1 ${PRIMARY[el]}s, then a charged ${HEAVY[el]} at pow 2 and pow 3, into a stone wall (impacts, cracks, breaks).`,
+    start() { this.f = makeFighter(el, -10, 0, Math.PI / 2); wall('earth', 'stone', 6, -2.5, 6, { hp: 70, maxHp: 70, delay: 0 }); },
+    tick(t) { this.f.charge = t > 1.0 && t < 1.8 ? (t - 1.0) / 0.8 * 0.6 : t > 2.2 && t < 3.2 ? Math.min(1, (t - 2.2)) : 0; this.f.act = this.f.charge > 0 ? 'charge' : 'idle'; },
+    at: [
+      [0.2, () => shoot(el, PRIMARY[el], 1, -9.5, 1.3, 0.1, 6, 1.4, -1.5, SPEED[el])],
+      [0.45, () => shoot(el, PRIMARY[el], 1, -9.5, 1.3, -0.1, 6, 1.6, 0, SPEED[el])],
+      [0.7, () => shoot(el, PRIMARY[el], 1, -9.5, 1.3, 0, 6, 1.2, 1.5, SPEED[el])],
+      [1.8, () => shoot(el, HEAVY[el], 2, -9.5, 1.3, 0, 6, 1.3, -0.5, HEAVY_SPEED[el])],
+      [3.2, () => shoot(el, HEAVY[el], 3, -9.5, 1.3, 0, 6, 1.3, 0.5, HEAVY_SPEED[el])],
+    ] });
+  // shape
+  if (el === 'earth') act({ name: 'Earth: Stone Raise and a pillar', el, cat: 'constructs', dur: 5,
+    desc: 'A 6-piece stone wall rises piece by piece (dust, grit), cracks as it takes damage, then a pow-3 boulder shatters it. A pillar lifts at the left.',
+    start() { this.f = makeFighter(el, -10, 0, Math.PI / 2); this.w = wall('earth', 'stone', 2, -2.5, 6); },
+    tick(t, dt) { if (t > 0.6 && t < 2.6) for (const c of this.w) c.hp = Math.max(8, c.hp - dt * 22); },
+    at: [[0.5, () => sp.constructs.push({ id: nextId++, el: 'earth', kind: 'pillar', x: -5, y: 0, z: 3, w: 1.4, h: 5, d: 1.4, hp: 120, maxHp: 120, age: 0, life: 99, rise: 0, delay: 0 })],
+      [2.8, () => shoot('earth', 'boulder', 3, -9.5, 1.3, 0, 2, 1.5, -1, 22)], [3.3, () => shoot('earth', 'boulder', 3, -9.5, 1.3, 0, 2, 1.5, 1.2, 22)]] });
+  if (el === 'water') act({ name: 'Water: Ice Wall', el, cat: 'constructs', dur: 5,
+    desc: 'An ice wall rises (frost mist), cracks as it takes damage; a fire lance melts a piece into a wet slick, a boulder shatters the rest.',
+    start() { this.f = makeFighter(el, -10, 0, Math.PI / 2); this.w = wall('water', 'ice', 2, -2.5, 6); },
+    tick(t, dt) { if (t > 0.6 && t < 2.4) for (const c of this.w) c.hp = Math.max(8, c.hp - dt * 22); },
+    at: [[2.6, () => shoot('fire', 'lance', 3, -9.5, 1.3, 0, 2, 1.4, -2, 44)], [3.3, () => shoot('earth', 'boulder', 3, -9.5, 1.3, 0, 2, 1.5, 1, 22)]] });
+  if (el === 'fire') act({ name: 'Fire: Fire Line', el, cat: 'zones', dur: 4.5,
+    desc: 'A 7 m wall of flame across the aim point, 3 m tall: licking flames, heat glow on the floor, embers and smoke.',
+    start() { this.f = makeFighter(el, -10, 0, Math.PI / 2); zone('fireline', 'fire', 1, -3.5, 1, 4, { x1: 1, z1: 3.5, h: 3 }); } });
+  if (el === 'wind') act({ name: 'Wind: Updraft', el, cat: 'zones', dur: 4.5,
+    desc: 'A column of rising air, radius 2.2, 9 m tall: faint spiralling layers, rising streaks and leaves.',
+    start() { this.f = makeFighter(el, -10, 0, Math.PI / 2); this.r = makeFighter('fire', 1, 0, 0); zone('updraft', 'wind', 1, 0, 2.2, 4, { h: 9 }); },
+    tick(t) { this.r.b.y = 1.5 + Math.sin(t * 2) * 1.2 + Math.min(t, 1) * 2; this.r.act = 'idle'; } });
+  // special + move
+  const special = {
+    fire: { name: 'Fire: Jet Step and Cinder Ring', cat: 'shots', desc: 'Jet Step leaves a short burning trail; Cinder Ring: a ring of flame expands to 6 m.',
+      start() { this.f = makeFighter(el, -9, 0, Math.PI / 2); },
+      tick(t, dt) { const f = this.f; f.act = t > 0.3 && t < 0.65 ? 'dash' : 'idle'; if (f.act === 'dash') { f.b.x += 34 * dt; f.b.vx = 34; } else f.b.vx = 0; },
+      at: [[0.35, () => zone('burn', 'fire', -7.5, 0, 0.9, 1.5)], [0.48, () => zone('burn', 'fire', -5.5, 0, 0.9, 1.5)], [0.6, () => zone('burn', 'fire', -3.5, 0, 0.9, 1.5)],
+        [1.4, function () { const f = this.f; sp.shots.push({ id: nextId++, el: 'fire', kind: 'ring', owner: 'demo', team: 0, pow: 2, x: f.b.x, y: 0.1, z: f.b.z, vx: 0, vy: 0, vz: 0, r: 0.2, age: 0, life: 0.6 }); ev('cast', 'fire', f.b.x, 1, f.b.z, { pow: 2 }); }]] },
+    water: { name: 'Water: Wave Ride and Geyser', cat: 'zones', desc: 'Wave Ride leaves a slick; Geyser: a telegraph ring fills, then a column of water erupts.',
+      start() { this.f = makeFighter(el, -9, 2, Math.PI / 2); },
+      tick(t, dt) { const f = this.f; f.act = t < 1 ? 'dash' : 'idle'; if (t < 1) f.b.x += 9 * dt; },
+      at: [[0.05, () => zone('slick', 'water', -9, 2, 1.2, 4, { x1: -0.5, z1: 2 })], [1.3, () => zone('telegraph', 'water', 3, -1, 2, 0.6, { what: 'geyser' })], [1.9, () => zone('geyser', 'water', 3, -1, 1.6, 1.4, { h: 7 })]] },
+    earth: { name: 'Earth: Quake Stomp and Rock Slide', cat: 'shots', desc: 'A shockwave in a 60 degree cone, 10 m: cracks race over the floor with dust and flying grit. Then Rock Slide: a rolling slab with a dust wake.',
+      start() { this.f = makeFighter(el, -7, 0, Math.PI / 2); },
+      tick(t, dt) { const f = this.f; f.act = t > 2.8 && t < 3.9 ? 'surf' : 'idle'; if (f.act === 'surf') f.b.x += 16 * dt; },
+      at: [[0.4, () => { sp.shots.push({ id: nextId++, el: 'earth', kind: 'cone', owner: 'demo', team: 0, pow: 2, x: -7, y: 0.1, z: 0, vx: 20, vy: 0, vz: 0, r: 1, age: 0, life: 0.5 }); ev('cast', 'earth', -7, 0.3, 0, { pow: 2 }); }],
+        [2.0, () => { sp.shots.push({ id: nextId++, el: 'earth', kind: 'cone', owner: 'demo', team: 0, pow: 2, x: -7, y: 0.1, z: 0, vx: 18, vy: 0, vz: 7, r: 1, age: 0, life: 0.5 }); }],
+        [2.8, () => zone('ram', 'earth', -7, 0, 1, 1.1, { vx: 16, h: 1.8 })]] },
+    wind: { name: 'Wind: Tailwind and Cyclone', cat: 'zones', desc: 'Tailwind dash (after-image streaks); Cyclone: a tornado travels 14 m forward, spinning debris and leaves.',
+      start() { this.f = makeFighter(el, -9, 3, Math.PI / 2); },
+      tick(t, dt) { const f = this.f; f.act = (t > 0.2 && t < 0.45) || (t > 0.8 && t < 1.05) ? 'dash' : 'idle'; if (f.act === 'dash') f.b.x += 26 * dt; },
+      at: [[0.2, function () { zone('gust', 'wind', this.f.b.x, this.f.b.z, 1.6, 0.4, { h: 2 }); }], [1.2, () => zone('cyclone', 'wind', -6, 0, 2.4, 3, { vx: 14 / 3, h: 7 })]] },
+  }[el];
+  act(Object.assign({ el, dur: 4 }, special));
+  // ultimate
+  const ult = {
+    fire: { name: 'Fire ultimate: Sunfall', desc: 'Telegraph ring, then a fire meteor lands: blast, scorch, burning ground for 4 s.',
+      at: [[0.1, () => zone('telegraph', 'fire', 2, 0, 6, 0.9, { what: 'meteor' })], [0.1, () => shoot('fire', 'meteor', 3, -4, 16, -3, 2, 0, 0, 22, { r: 1.1, life: 2 })]],
+      onLand(s) { ev('impact', 'fire', s.x, 0, s.z, { pow: 3, kind: 'meteor', nx: 0, ny: 1, nz: 0 }); zone('burn', 'fire', s.x, s.z, 5, 4); } },
+    water: { name: 'Water ultimate: Deluge', desc: 'A 12 m wide wave rolls 26 m forward with a foam crest and spray.',
+      at: [[0.2, () => { sp.shots.push({ id: nextId++, el: 'water', kind: 'wave', owner: 'demo', team: 0, pow: 3, x: -12, y: 1, z: 0, vx: 15, vy: 0, vz: 0, r: 6, age: 0, life: 1.8 }); ev('cast', 'water', -12, 1.4, 0, { pow: 3 }); }]] },
+    earth: { name: 'Earth ultimate: Colossus Fist', desc: 'Telegraph, then a giant stone fist erupts (debris, dust, shake) and leaves a big rock for cover.',
+      at: [[0.1, () => zone('telegraph', 'earth', 2, 0, 3.2, 0.8, { what: 'fist' })], [0.9, () => zone('fist', 'earth', 2, 0, 4, 1.5)],
+        [1.6, () => sp.constructs.push({ id: nextId++, el: 'earth', kind: 'rock', x: 2, y: 0, z: 0, w: 3.2, h: 2.6, d: 3, hp: 150, maxHp: 150, age: 0, life: 3.5, rise: 0, delay: 0 })]] },
+    wind: { name: 'Wind ultimate: Tempest', desc: 'A huge vortex for 4 s, pulling debris and leaves inward, then it bursts.',
+      at: [[0.2, () => zone('tempest', 'wind', 2, 0, 7, 4)]] },
+  }[el];
+  act(Object.assign({ el, cat: 'ults', dur: 5.5, start() { this.f = makeFighter(el, -11, 4, Math.PI / 2); } }, ult));
+  // statuses on stand-in fighters
+  act({ name: `${N}: fighter statuses`, el, cat: 'status', dur: 6,
+    desc: 'Left to right: charging a heavy + ultimate ready aura · guard shield + dash after-images · burn, then wet + chill · frozen (then shatters), stunned, knocked down.',
+    start() { this.fs = [-6, -2, 2, 6].map((x) => makeFighter(el, x, 2, 0.35)); this.fs[0].ult = 100; },
+    tick(t, dt) {
+      const [a, b, c, d] = this.fs, u = t % 3;
+      a.charge = u < 1.6 ? Math.min(1, u / 1.2) : 0;
+      b.status.guard = u < 1.4 ? 1 : 0; b.act = u > 1.7 && u < 2.0 ? 'dash' : 'idle'; if (b.act === 'dash') b.b.z += (t < 3 ? 1 : -1) * 22 * dt * (u < 1.85 ? 1 : -1);
+      c.status.burn = t < 2 ? 1 : 0; c.status.wet = t > 2 && t < 4.5 ? Math.min(3, 1 + Math.floor((t - 2) * 1.5)) : 0; c.status.chill = t > 3 && t < 4.5 ? 1 : 0; if (t > 4.5) c.status.burn = 1;
+      d.status.frozen = t < 1.8 ? 1.3 - t * 0.6 : 0; d.status.stun = t > 2 && t < 3.8 ? 1 : 0; d.status.down = t > 4 ? 1 : 0;
+    } });
+}
+// reactions
+const reactions = [
+  { name: 'Reaction: Fire + Water = Steam', els: ['fire', 'water'], desc: 'Two pow-2 shots of equal strength meet: clash, then a steam cloud that hides what is behind it.',
+    at: [[0.2, () => { shoot('fire', 'bolt', 2, -9, 1.5, 0, 9, 1.5, 0, 26); shoot('water', 'orb', 2, 9, 1.5, 0, -9, 1.5, 0, 26, { team: 1 }); }]],
+    onClash(a, b, x, y, z) { ev('react', 'water', x, y, z, { what: 'steam' }); zone('steam', 'water', x, z, 4, 3); } },
+  { name: 'Reaction: Fire + Wind = Firestorm', els: ['fire', 'wind'], desc: 'A fire shot thrown into a Cyclone turns it into a fire tornado; a wind slash through the flames becomes a fire slash.',
+    start() { this.z = zone('cyclone', 'wind', 2, 0, 2.4, 3.4, { h: 7 }); },
+    at: [[0.4, () => shoot('fire', 'lance', 3, -9, 1.5, 0, 2, 1.5, 0, 44)], [1.6, () => shoot('wind', 'slash', 2, -9, 1.5, 2.5, 6, 1.5, 0, 30)]],
+    shotTick(s) {
+      if (this.z && s.el === 'fire' && Math.hypot(s.x - this.z.x, s.z - this.z.z) < 2.4) { ev('react', 'fire', s.x, s.y, s.z, { what: 'firestorm' }); this.z.kind = 'firetornado'; this.z.el = 'fire'; removeFrom(sp.shots, s); return false; }
+      if (this.z && this.z.kind === 'firetornado' && s.el === 'wind' && !s.lit && Math.hypot(s.x - this.z.x, s.z - this.z.z) < 3) { s.lit = true; ev('react', 'fire', s.x, s.y, s.z, { what: 'firestorm' }); }
+    } },
+  { name: 'Reaction: Fire + Earth = Molten', els: ['fire', 'earth'], desc: 'A boulder crossing a Fire Line turns molten: glowing cracks, flames and embers.',
+    start() { zone('fireline', 'fire', -2, -3.5, 1, 3, { x1: -2, z1: 3.5, h: 3 }); wall('earth', 'stone', 6, -1.5, 3); },
+    at: [[0.5, () => shoot('earth', 'boulder', 3, -9, 1.3, 0, 6, 1.5, 0, 16)]],
+    shotTick(s) { if (s.kind === 'boulder' && !s.molten && s.x > -2) { s.molten = true; ev('react', 'fire', s.x, s.y, s.z, { what: 'molten' }); } } },
+  { name: 'Reaction: Water + Earth = Mud', els: ['water', 'earth'], desc: 'Water and stone shots tie: a mud pool (dark, glossy, bubbling).',
+    at: [[0.2, () => { shoot('water', 'orb', 2, -9, 1.2, 0, 9, 1.2, 0, 24); shoot('earth', 'bolt', 2, 9, 1.2, 0, -9, 1.2, 0, 24, { team: 1 }); }]],
+    onClash(a, b, x, y, z) { ev('react', 'earth', x, y, z, { what: 'mud' }); zone('mud', 'earth', x, z, 3.5, 3.5); } },
+  { name: 'Reaction: Water + Wind = Sleet', els: ['water', 'wind'], desc: 'A water shot into an Updraft becomes a hail burst: chill to everyone within 5 m.',
+    start() { this.z = zone('updraft', 'wind', 2, 0, 2.2, 3.5, { h: 9 }); },
+    at: [[0.5, () => shoot('water', 'orb', 3, -9, 1.5, 0, 2, 1.5, 0, 30)]],
+    shotTick(s) { if (s.el === 'water' && Math.hypot(s.x - this.z.x, s.z - this.z.z) < 2.2) { ev('react', 'water', s.x, s.y + 1, s.z, { what: 'sleet' }); zone('sleet', 'water', this.z.x, this.z.z, 5, 1.6); removeFrom(sp.shots, s); return false; } } },
+  { name: 'Reaction: Wind + Earth = Dust storm', els: ['wind', 'earth'], desc: 'Gust against stone: a dust storm that hides what is inside.',
+    at: [[0.2, () => { shoot('wind', 'gust', 2, -9, 1.4, 0, 9, 1.4, 0, 26); shoot('earth', 'bolt', 2, 9, 1.4, 0, -9, 1.4, 0, 26, { team: 1 }); }]],
+    onClash(a, b, x, y, z) { ev('react', 'earth', x, y, z, { what: 'dust' }); zone('dust', 'earth', x, z, 4, 3.5); } },
+  { name: 'Perfect guard: reflect', els: ['fire', 'water', 'earth', 'wind'], desc: 'A shot into a raised guard is reflected back in the guard\'s element; then an equal clash of two wind slashes.',
+    start() { this.g = makeFighter('water', 4, 0, -Math.PI / 2); this.g.status.guard = 1; makeFighter('fire', -10, 0, Math.PI / 2); },
+    at: [[0.3, () => shoot('fire', 'bolt', 3, -9.5, 1.3, 0, 4, 1.3, 0, 30)], [2.0, () => { shoot('wind', 'slash', 2, -9, 1.6, -3, 9, 1.6, -3, 30); shoot('wind', 'slash', 2, 9, 1.6, -3, -9, 1.6, -3, 30, { team: 1 }); }]] },
+];
+for (const r of reactions) act(Object.assign({ el: r.els[0], cat: 'reactions', dur: 4 }, r));
+
+// ------------------------------------------------------------------ the expanded move sets (docs/MOVES.md)
+const tele = (what, el, x, z, r, life) => zone('telegraph', el, x, z, r, life, { what });
+const chest = (f) => ({ x: f.b.x, y: f.b.y + 1.25, z: f.b.z });
+function meleeHitOn(att, vic, k) {
+  const c = chest(vic), nx = Math.sign(att.b.x - vic.b.x) || 1;
+  ev('hit', att.el, c.x - nx * 0.3, c.y, c.z, { kind: 'melee', what: 'melee', n: k, pow: k === 3 || k === 6 ? 2 : 1, nx, ny: 0, nz: 0 });
+}
+const BLOWS = ['jabL', 'jabR', 'mkick', 'upper', 'airkick', 'lunge', 'ppalm'];
+const FLY = { fire: ['Jet Flight', 'fire jets from both hands and both feet, a heat trail'], water: ['Waterspout', 'rides a column of water reaching down to the ground, a splash ring where it lands'],
+  earth: ['Stone Disc', 'a floating stone slab under her feet, shedding dust and grit'], wind: ['Soar', 'two swirling ribbons of wind, a spinning ring under the feet, drifting feathers'] };
+const THROW = { fire: 'Burning Hurl', water: 'Frozen Slam', earth: 'Earth Slam', wind: 'Sky Toss' };
+// a thrown fighter flies a simple arc and lands knocked down
+function flyArc(f, dt) {
+  if (f.act !== 'thrown') return;
+  f.b.vy -= 30 * dt; f.b.x += f.b.vx * dt; f.b.y += f.b.vy * dt; f.b.z += f.b.vz * dt;
+  if (f.b.y <= 0) { f.b.y = 0; f.b.vx = f.b.vy = f.b.vz = 0; setAct(f, 'down'); f.status.down = 0.7; }
+}
+for (const el of ELS) {
+  const N = NAME[el];
+  // flight: a loop at speed, then a hover
+  act({ name: `${N} flight: ${FLY[el][0]}`, el, cat: 'flight', dur: 6, desc: `Status fly: ${FLY[el][1]}. Moving for 3.5 s, then hovering (calmer).`,
+    start() { this.f = makeFighter(el, 0, 0, 0); this.f.status.fly = 1; },
+    tick(t, dt) {
+      const f = this.f, H = el === 'earth' ? 2.2 : 3.2;
+      if (t < 3.5) { const a = t * 1.1, R = 5; const nx = Math.sin(a) * R, nz = Math.cos(a) * R - 2; f.b.vx = (nx - f.b.x) / dt; f.b.vz = (nz - f.b.z) / dt; f.b.x = nx; f.b.z = nz; f.b.y = H + Math.sin(t * 2) * 0.6; f.yaw = a + Math.PI / 2; f.act = 'fly'; }
+      else { f.b.vx = f.b.vz = 0; f.b.y = H + Math.sin(t * 2) * 0.15; f.act = 'hover'; f.yaw += dt * 0.3; }
+    } });
+  // martial arts: the four-blow string, then dive kick, lunge, power palm
+  act({ name: `${N} hand-to-hand: the seven blows`, el, cat: 'melee', dur: 4.6,
+    desc: 'jab, cross, spin kick, rising finisher (strong), dive kick, lunge, power palm (strong): an element trail from the striking hand or foot, an element impact on each hit.',
+    start() { this.a = makeFighter(el, -0.6, 0, Math.PI / 2); this.v = makeFighter(el === 'fire' ? 'water' : 'fire', 0.9, 0, -Math.PI / 2); this.k = -1; },
+    tick(t) {
+      const k = Math.floor((t - 0.2) / 0.6), u = (t - 0.2) - k * 0.6;
+      if (k >= 0 && k < 7 && k !== this.k) { this.k = k; setAct(this.a, BLOWS[k]); this.hit = false; }
+      if (k >= 0 && k < 7 && !this.hit && u > 0.13) { this.hit = true; meleeHitOn(this.a, this.v, k); }
+      this.a.b.y = this.a.act === 'airkick' ? Math.max(0, 1.3 - this.a.at * 3) : 0;
+      if (k >= 7 && this.a.act !== 'idle') setAct(this.a, 'idle');
+    } });
+  // grab and throw
+  act({ name: `${N} grab and throw: ${THROW[el]}`, el, cat: 'grab', dur: 3.8,
+    desc: `grab: a catch flash and a brief tether; held: a ring of the holder's element; throw (${el}); ${el === 'earth' ? 'slam: a crater ring at her feet' : 'the victim flies'}.`,
+    start() { this.h = makeFighter(el, -1.2, 0, Math.PI / 2); this.v = makeFighter(el === 'water' ? 'earth' : 'water', 0.4, 0, -Math.PI / 2); },
+    tick(t, dt) {
+      const h = this.h, v = this.v;
+      if (v.status.held > 0) { v.b.x = h.b.x + 0.9; v.b.y = 0.35; v.b.z = h.b.z; v.status.held = Math.max(0.01, v.status.held - dt); }
+      flyArc(v, dt);
+      if (v.status.down > 0) v.status.down = Math.max(0, v.status.down - dt);
+    },
+    at: [[0.3, function () { setAct(this.h, 'grab'); }],
+      [0.48, function () { const c = chest(this.v); ev('grab', el, c.x, c.y, c.z); this.v.status.held = 1.1; setAct(this.v, 'held'); this.h.status.hold = 0.9; setAct(this.h, 'hold'); }],
+      [1.5, function () {
+        const h = this.h, v = this.v, c = chest(v);
+        h.status.hold = 0; v.status.held = 0;
+        if (el === 'earth') { setAct(h, 'gslam'); v.b.x = h.b.x + 0.9; v.b.y = 0; setAct(v, 'down'); v.status.down = 1; ev('throw', el, c.x, 0.6, c.z, { what: el }); ev('slam', el, v.b.x, 0, v.b.z); }
+        else { setAct(h, 'hurl'); ev('throw', el, c.x, c.y, c.z, { what: el, nx: 1, ny: 0, nz: 0 }); setAct(v, 'thrown'); const sp2 = el === 'wind' ? [20, 14] : el === 'fire' ? [18, 6] : [16, 5]; v.b.vx = sp2[0] * 0.6; v.b.vy = sp2[1]; v.b.vz = 0; if (el === 'fire') v.status.burn = 3; if (el === 'water') v.status.frozen = 1.2; }
+      }]] });
+}
+const TECH = {
+  fire: [
+    { name: 'Fire t1: Fire Tornado', dur: 5, desc: 'A burning vortex travels 16 m over 3.2 s (zone firetornado, moving): a roaring pillar of fire, whipping tongues, a scorched swirl, soot at the top. A dummy is lifted and burns.',
+      start() { this.f = makeFighter('fire', -11, 0, Math.PI / 2); this.d = makeFighter('water', 1.5, 0.5, -Math.PI / 2); },
+      tick(t) { const z = this.z; if (z && sp.zones.includes(z) && Math.abs(z.x - this.d.b.x) < 2.4) { this.d.b.y = Math.min(2.5, this.d.b.y + 0.05); this.d.status.burn = 2; this.d.b.x += 0.03; } else this.d.b.y = Math.max(0, this.d.b.y - 0.08); },
+      at: [[0.3, function () { this.z = zone('firetornado', 'fire', -8, 0, 2.4, 3.2, { vx: 5, h: 7 }); setAct(this.f, 'spin'); }]] },
+    { name: 'Fire t2: Flame Pillars', dur: 3, desc: 'Five telegraph rings (what: pillar) in a line, 0.14 s apart; each erupts into a tall geyser of fire and leaves a scorch.',
+      start() { this.f = makeFighter('fire', -9, 0, Math.PI / 2); },
+      at: [0, 1, 2, 3, 4].map((i) => [0.3 + i * 0.14, () => tele('pillar', 'fire', -6 + i * 2.2, 0, 0.9, 0.3)]) },
+    { name: 'Fire t3: Phoenix Dive', dur: 4, desc: 'Agni leaps in an arc (act leap), comes down as a comet (act dive) and crashes: slam event, a ring of flame racing out to 4.5 m, burning ground.',
+      start() { this.f = makeFighter('fire', -9, 0, Math.PI / 2); },
+      tick(t) { const f = this.f; if (t > 0.3 && t < 1.2) { const u = (t - 0.3) / 0.9; f.b.x = -9 + 11 * u; f.b.y = 7 * Math.sin(Math.PI * Math.min(1, u * 1.1)) * (1 - u * 0.2); if (f.b.y < 0) f.b.y = 0; f.act = u < 0.5 ? 'leap' : 'dive'; } else if (t >= 1.2 && f.act === 'dive') { f.b.y = 0; setAct(f, 'idle'); } },
+      at: [[1.2, () => { ev('slam', 'fire', 2, 0, 0); zone('burn', 'fire', 2, 0, 3, 3); }]] },
+    { name: 'Fire t4: Blaze Aura', dur: 5, desc: 'Status blaze + zone blaze attached: flames licking the body, burning fists, a ring of heat at 2.6 m; he punches a dummy (fire trails).',
+      start() { this.f = makeFighter('fire', -0.6, 0, Math.PI / 2); this.f.status.blaze = 6; this.d = makeFighter('water', 0.9, 0, -Math.PI / 2); this.z = zone('blaze', 'fire', -0.6, 0, 2.6, 6); this.k = -1; },
+      tick(t) { const k = Math.floor((t - 0.8) / 0.5); if (t > 0.8 && k < 6 && k !== this.k) { this.k = k; setAct(this.f, BLOWS[k % 4]); this.hit = false; } if (!this.hit && this.f.at > 0.13 && k >= 0 && k < 6) { this.hit = true; meleeHitOn(this.f, this.d, k % 4); } } },
+  ],
+  water: [
+    { name: 'Water t1: Frost Stair', dur: 5, desc: 'Eight ice steps rise one after another toward the aim (glassy, frost mist on the rise); a fighter runs up; a fire lance melts a step into a wet slick.',
+      start() { this.f = makeFighter('water', -9, 0, Math.PI / 2); this.c = makeFighter('earth', -7, 0, Math.PI / 2); },
+      tick(t) { const c = this.c; if (t > 1.2 && t < 2.6) { c.b.x = -7 + (t - 1.2) / 1.4 * 8.4; const i = Math.floor(c.b.x + 6.5); c.b.y = i >= 0 && i < 8 ? 0.4 * (i + 1) : (i >= 8 ? 3.2 : 0); } },
+      at: [[0.2, () => { for (let i = 0; i < 8; i++) sp.constructs.push({ id: nextId++, gid: 9, el: 'water', kind: 'ice', owner: 'demo', team: 1, x: -6 + i, y: 0, z: 0, w: 1, h: 0.4 * (i + 1), d: 2, hp: 40, maxHp: 40, age: 0, life: 9, rise: 0, delay: i * 0.07 }); ev('spawn', 'water', -4, 0, 0, { kind: 'ice' }); }],
+        [3.2, () => shoot('fire', 'lance', 3, -9, 4.5, 4, -3.5, 1.0, 0, 44)]] },
+    { name: 'Water t2: Ice Spikes', dur: 4, desc: 'Six telegraphs (what: spike) over 12 m, 0.12 s apart; each bursts into a jagged cluster of ice; every second one leaves an ice spike (1 x 1.8 x 1) as cover.',
+      start() { this.f = makeFighter('water', -9, 0, Math.PI / 2); },
+      at: [0, 1, 2, 3, 4, 5].flatMap((i) => {
+        const x = -7 + i * 2, t0 = 0.3 + i * 0.12, a = [[t0, () => tele('spike', 'water', x, 0, 0.9, 0.25)]];
+        if (i % 2 === 1) a.push([t0 + 0.26, () => sp.constructs.push({ id: nextId++, el: 'water', kind: 'ice', what: 'spike', owner: 'demo', team: 1, x, y: 0, z: 0, w: 1, h: 1.8, d: 1, hp: 30, maxHp: 30, age: 0, life: 3, rise: 0, delay: 0 })]);
+        return a;
+      }) },
+    { name: 'Water t3: Riptide', dur: 3, desc: 'Shot kind whip: a lashing arc of water sweeps a 40 degree cone 12 m long, then hauls back; spray flies toward Varuna and the dummy is pulled in.',
+      start() { this.f = makeFighter('water', -8, 0, Math.PI / 2); this.d = makeFighter('fire', 2, 0.5, -Math.PI / 2); },
+      tick(t, dt) { if (t > 0.65 && this.d.b.x > -5) this.d.b.x -= 13 * dt; },
+      at: [[0.4, function () { sp.shots.push({ id: nextId++, el: 'water', kind: 'whip', owner: 'demo', team: 0, pow: 1, x: -7.6, y: 1.3, z: 0, vx: 24, vy: 0, vz: 0, r: 0.5, age: 0, life: 0.55 }); ev('cast', 'water', -7.6, 1.3, 0, { kind: 'whip' }); }],
+        [0.62, function () { const c = chest(this.d); ev('hit', 'water', c.x, c.y, c.z, { kind: 'whip', nx: -1, ny: 0, nz: 0 }); this.d.status.wet = 1; }]] },
+    { name: 'Water t4: Healing Rain', dur: 5, desc: 'Zone rain: a 5 m circle of falling streaks, ripples and soft teal light; heal pulses on the fighters inside; the burning one is put out.',
+      start() { this.a = makeFighter('water', 0, 0, 0.3); this.b = makeFighter('earth', 2.5, 1, -0.6); this.b.status.burn = 3; this.z = zone('rain', 'water', 1, 0, 5, 4.8); this.n = 0; },
+      tick(t) { if (t > 1) this.b.status.burn = 0; const n = Math.floor(t / 0.5); if (n !== this.n && t < 4.6) { this.n = n; for (const f of [this.a, this.b]) ev('heal', 'water', f.b.x, f.b.y, f.b.z); } } },
+  ],
+  earth: [
+    { name: 'Earth t1: Stone Stair', dur: 5, desc: 'Eight stone steps rise one after another (dust and grit at each base); a fighter runs up to 3.2 m.',
+      start() { this.f = makeFighter('earth', -9, 0, Math.PI / 2); this.c = makeFighter('wind', -7, 0, Math.PI / 2); },
+      tick(t) { const c = this.c; if (t > 1.2 && t < 2.6) { c.b.x = -7 + (t - 1.2) / 1.4 * 8.4; const i = Math.floor(c.b.x + 6.5); c.b.y = i >= 0 && i < 8 ? 0.4 * (i + 1) : (i >= 8 ? 3.2 : 0); } },
+      at: [[0.2, () => { for (let i = 0; i < 8; i++) sp.constructs.push({ id: nextId++, gid: 9, el: 'earth', kind: 'stone', owner: 'demo', team: 1, x: -6 + i, y: 0, z: 0, w: 1, h: 0.4 * (i + 1), d: 2, hp: 90, maxHp: 90, age: 0, life: 9, rise: 0, delay: i * 0.07 }); ev('spawn', 'earth', -4, 0, 0, { kind: 'stone' }); }]] },
+    { name: 'Earth t2: Fissure', dur: 4, desc: 'Six eruptions along 14 m (telegraph what: fissure), 0.12 s apart: a crack races from one to the next, jagged rock bursts out; the 2nd and 5th leave a rock stub.',
+      start() { this.f = makeFighter('earth', -9, 0, Math.PI / 2); },
+      at: [0, 1, 2, 3, 4, 5].flatMap((i) => {
+        const x = -7 + i * 2.4, z = Math.sin(i * 0.9) * 0.6, t0 = 0.3 + i * 0.12, a = [[t0, () => tele('fissure', 'earth', x, z, 0.9, 0.2)]];
+        if (i === 1 || i === 4) a.push([t0 + 0.22, () => sp.constructs.push({ id: nextId++, el: 'earth', kind: 'stone', owner: 'demo', team: 1, x, y: 0, z, w: 1.2, h: 1.4, d: 1.2, hp: 60, maxHp: 60, age: 0, life: 3, rise: 0, delay: 0 })]);
+        return a;
+      }) },
+    { name: 'Earth t3: Rock Barrage', dur: 4, desc: 'Three boulders rise beside her and hang (shot wait: grit streams up into them), then fly at the wall 0.18 s apart and smash it.',
+      start() { this.f = makeFighter('earth', -9, 0, Math.PI / 2); wall('earth', 'stone', 4, -1.5, 3, { hp: 60, maxHp: 60, delay: 0 }); },
+      at: [0, 1, 2].map((i) => [0.2 + i * 0.08, () => shoot('earth', 'boulder', 2, -9.2, 2.1 + 0.35 * i, -1.4 + 1.4 * i, 4, 1.2, -1 + i, 22, { wait: 0.7 + 0.18 * i, r: 0.55 })]) },
+    { name: 'Earth t4: Stone Skin', dur: 5, desc: 'Status armor: plates of rock over the body, an ochre sheen; she trades blows with a dummy, a fire bolt bursts on her; the plates crumble when it ends.',
+      start() { this.f = makeFighter('earth', -0.6, 0, Math.PI / 2); this.d = makeFighter('fire', 0.9, 0, -Math.PI / 2); this.k = -1; },
+      tick(t, dt) { const f = this.f; f.status.armor = t > 0.3 && t < 4.3 ? 4.3 - t : 0; const k = Math.floor((t - 0.8) / 0.55); if (t > 0.8 && k < 5 && k !== this.k) { this.k = k; setAct(f, BLOWS[k % 4]); this.hit = false; } if (!this.hit && f.at > 0.13 && k >= 0 && k < 5) { this.hit = true; meleeHitOn(f, this.d, k % 4); } },
+      at: [[0.3, function () { setAct(this.f, 'buff'); }], [3.4, () => shoot('fire', 'bolt', 2, -9, 1.3, 0, -0.6, 1.3, 0, 36)]] },
+  ],
+  wind: [
+    { name: 'Wind t1: Vacuum', dur: 3.5, desc: 'Telegraph (what: vacuum, radius 6, 0.35 s: streaks already drifting in), then an implosion: everything rushes INTO the centre, a soft pop.',
+      start() { this.f = makeFighter('wind', -10, 0, Math.PI / 2); this.ds = [0, 2.1, 4.2].map((a) => makeFighter('earth', 2 + Math.cos(a) * 5, Math.sin(a) * 5, 0)); },
+      tick(t, dt) { if (t > 0.65 && t < 1.05) for (const d of this.ds) { d.b.x += (2 - d.b.x) * dt * 6; d.b.z += (0 - d.b.z) * dt * 6; } },
+      at: [[0.3, () => tele('vacuum', 'wind', 2, 0, 6, 0.35)]] },
+    { name: 'Wind t2: Blade Fan', dur: 3, desc: 'Five air slashes in a 40 degree fan (shots kind slash) into a stone wall.',
+      start() { this.f = makeFighter('wind', -9, 0, Math.PI / 2); wall('earth', 'stone', 6, -4, 8, { hp: 200, maxHp: 200, delay: 0 }); },
+      at: [[0.3, () => { for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.17; shoot('wind', 'slash', 1, -8.6, 1.4, 0, -8.6 + Math.cos(a) * 20, 1.4, Math.sin(a) * 20, 40); } }], [1.6, () => { for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.17; shoot('wind', 'slash', 1, -8.6, 1.4, 0, -8.6 + Math.cos(a) * 20, 1.4, Math.sin(a) * 20, 40); } }]] },
+    { name: 'Wind t3: Whirlwind Kick', dur: 3.5, desc: 'He spins forward 7 m in 0.5 s (act whirl, status veil, zone whirl attached): a spinning shell of air; the dummies on the path are hit and lifted.',
+      start() { this.f = makeFighter('wind', -6, 0, Math.PI / 2); this.ds = [makeFighter('fire', -3, 0.4, 0), makeFighter('water', 0, -0.4, 0)]; },
+      tick(t, dt) {
+        const f = this.f, run = (t > 0.3 && t < 0.8) || (t > 1.9 && t < 2.4);
+        f.status.veil = run ? 0.5 : 0; if (run) { f.b.x += (t < 1 ? 14 : -14) * dt; f.act = 'whirl'; } else if (f.act === 'whirl') setAct(f, 'idle');
+        if (this.z) { this.z.x = f.b.x; this.z.z = f.b.z; }
+        for (const d of this.ds) { if (run && Math.abs(d.b.x - f.b.x) < 1 && !d.hit) { d.hit = 1; const c = chest(d); ev('hit', 'wind', c.x, c.y, c.z, { kind: 'melee', what: 'melee', n: 3, pow: 2, nx: -1, ny: 0, nz: 0 }); d.vy = 6; } if (d.vy !== undefined) { d.vy -= 30 * dt; d.b.y = Math.max(0, d.b.y + d.vy * dt); if (d.b.y === 0) { d.vy = undefined; d.hit = 0; } } }
+      },
+      at: [[0.3, function () { this.z = zone('whirl', 'wind', this.f.b.x, 0, 1.4, 0.5, { h: 2.4 }); }], [1.9, function () { this.z = zone('whirl', 'wind', this.f.b.x, 0, 1.4, 0.5, { h: 2.4 }); }]] },
+    { name: 'Wind t4: Zephyr Veil', dur: 4, desc: 'Status veil for 4 s: thin fast ribbons of air around him; fire bolts that hit him are turned back.',
+      start() { this.f = makeFighter('wind', 3, 0, -Math.PI / 2); makeFighter('fire', -10, 0, Math.PI / 2); },
+      tick(t) { this.f.status.veil = t > 0.2 && t < 3.8 ? 1 : 0; },
+      at: [[1.0, () => shoot('fire', 'bolt', 2, -9.5, 1.3, 0, 3, 1.3, 0, 30)], [2.2, () => shoot('fire', 'bolt', 2, -9.5, 1.3, 0.3, 3, 1.3, 0, 30)]] },
+  ],
+};
+for (const el of ELS) for (const a of TECH[el]) act(Object.assign({ el, cat: 'moves' }, a));
+// ------------------------------------------------------------------ Indra (storm) and Yama (shade), docs/ROUND3.md section 3
+const arc = (el, kind, a, b, pow = 1) => ev('arc', el, a.x, a.y, a.z, { kind, pow, x1: b.x, y1: b.y, z1: b.z });
+const DEVA = [
+  { name: 'Indra: Spark Bolts and the Vajra Throw', el: 'storm', cat: 'shots', dur: 5, desc: 'Three crackling Spark Bolts (the third thicker), then he charges the vajra (a ball of lightning at its tip) and hurls it: the spinning thunderbolt, arcs leaping off its prongs, a crackling gold trail.',
+    start() { this.f = makeFighter('storm', -10, 0, Math.PI / 2); wall('earth', 'stone', 6, -2.5, 6, { hp: 200, maxHp: 200, delay: 0 }); },
+    tick(t) { this.f.charge = t > 1.2 && t < 2.6 ? Math.min(1, (t - 1.2) / 1.1) : 0; this.f.act = this.f.charge > 0 ? 'charge' : 'idle'; },
+    at: [[0.2, () => shoot('storm', 'bolt', 1, -9.5, 1.3, 0.1, 6, 1.4, -1.5, 60, { r: 0.15 })], [0.45, () => shoot('storm', 'bolt', 1, -9.5, 1.3, -0.1, 6, 1.6, 0, 60, { r: 0.15 })],
+      [0.7, () => shoot('storm', 'bolt', 1, -9.5, 1.3, 0, 6, 1.2, 1.5, 60, { r: 0.18, jd: 4 })], [2.6, () => shoot('storm', 'vajra', 3, -9.5, 1.4, 0, 6, 1.4, 0.3, 26, { r: 0.4 })]] },
+  { name: 'Indra: Chain Lightning and Thunderclap', el: 'storm', cat: 'shots', dur: 4.5, desc: 'A bolt to the foe under the crosshair jumps to two more (14, 10, 7); the soaked one conducts (spark burst). Then Thunderclap: a shock ring with radial arcs.',
+    start() { this.f = makeFighter('storm', -6, 0, Math.PI / 2); this.d = [makeFighter('fire', 2, -1, -1.2), makeFighter('water', 5, 2.5, -1.6), makeFighter('earth', 7, -2, -1.6)]; this.d[1].status.wet = 2; },
+    at: [[0.4, function () { const h = chest(this.f); h.x += 0.5; let p = h; this.d.forEach((d, i) => { const c = chest(d); arc('storm', 'chain', p, c, i + 1); ev('hit', 'storm', c.x, c.y, c.z, { kind: 'chain', pow: i + 1, nx: -1, ny: 0, nz: 0 }); p = c; }); const w = chest(this.d[1]); ev('react', 'storm', w.x, w.y, w.z, { kind: 'conduct', what: 'conduct' }); }],
+      [2.2, function () { setAct(this.d[0], 'idle'); this.d.forEach((d) => { d.b.x = -6 + (d.b.x - 2) * 0.55; }); }],
+      [2.4, function () { sp.shots.push({ id: nextId++, el: 'storm', kind: 'clap', owner: this.f.id, team: 0, pow: 2, x: -6, y: 0.1, z: 0, vx: 0, vy: 0, vz: 0, r: 0.5, age: 0, life: 0.45 }); ev('cast', 'storm', -6, 1, 0, { kind: 'special' }); }],
+      [2.55, function () { for (const d of this.d) { const c = chest(d); ev('hit', 'storm', c.x, c.y, c.z, { kind: 'clap', pow: 2, nx: 0, ny: 1, nz: 0 }); d.status.stun = 0.5; } }]] },
+  { name: 'Indra: Storm Cloud', el: 'storm', cat: 'zones', dur: 6.5, desc: 'A dark roiling cloud 6 m up flickering with lightning inside; rain beneath it soaks the floor; every second a bolt strikes the foe under it (strike arc, scorch, floor light).',
+    start() { this.f = makeFighter('storm', -10, 0, Math.PI / 2); this.d = makeFighter('fire', 1.5, 0.8, -1.5); this.z = zone('stormcloud', 'storm', 1, 0, 4, 6.2, { h: 6 }); },
+    tick(t) { this.d.b.x = 1.5 + Math.sin(t * 0.8) * 1.8; this.d.status.wet = t > 1 ? 1 : 0; this.d.status.stun = Math.max(0, this.d.status.stun - 1 / 60); },
+    at: [1, 2, 3, 4, 5].map((s) => [s, function () { const c = chest(this.d); arc('storm', 'strike', { x: this.z.x, y: 6, z: this.z.z }, c, 2); ev('hit', 'storm', c.x, c.y, c.z, { kind: 'strike', pow: 2, nx: 0, ny: 1, nz: 0 }); }]) },
+  { name: 'Indra: Lightning Step and Thunder Drop', el: 'storm', cat: 'moves', dur: 4.5, desc: 'He blinks 12 m along the aim: a flash and an afterimage at both ends, a bolt between them. Then Thunder Drop: he comes down on the aim point with a strike from the sky, a shock ring and radial arcs.',
+    start() { this.f = makeFighter('storm', -9, 0, Math.PI / 2); this.d = makeFighter('water', 6, 1.5, -1.5); },
+    tick(t) { const f = this.f; if (t > 2.2 && t < 2.6) { f.b.y = 7 * (1 - (t - 2.2) / 0.4); f.act = 'dive'; } else if (t >= 2.6 && f.act === 'dive') { f.b.y = 0; setAct(f, 'idle'); } },
+    at: [[0.4, function () { const a = { x: -9, y: 1, z: 0 }, b = { x: 3, y: 1, z: 0 }; arc('storm', 'blink', a, b); ev('impact', 'storm', -9, 0, 0, { kind: 'blink', what: 'blink' }); ev('impact', 'storm', 3, 0, 0, { kind: 'blink', what: 'blink' }); this.f.b.x = 3; setAct(this.f, 'blink'); }],
+      [2.2, function () { this.f.b.x = 6; this.f.b.z = 0; this.f.b.y = 7; }],
+      [2.6, function () { arc('storm', 'drop', { x: 6, y: 30, z: 0 }, { x: 6, y: 0, z: 0 }); ev('slam', 'storm', 6, 0, 0, { kind: 'drop' }); const c = chest(this.d); ev('hit', 'storm', c.x, c.y, c.z, { kind: 'drop', pow: 2, nx: 0, ny: 1, nz: 0 }); this.d.status.stun = 0.4; }]] },
+  { name: "Indra ultimate: Airavata's Charge", el: 'storm', cat: 'ults', dur: 4, desc: 'A spectral white elephant of light and cloud, four tusks and a raised trunk, wreathed in lightning, charges a 30 m lane: the ground shakes, mist and grit at its feet.',
+    start() { this.f = makeFighter('storm', -14, 0, Math.PI / 2); this.d = makeFighter('fire', 4, 0.5, -Math.PI / 2); },
+    at: [[0.3, () => { sp.shots.push({ id: nextId++, el: 'storm', kind: 'elephant', owner: 'demo', team: 0, pow: 3, x: -13, y: 0, z: 0, vx: 20, vy: 0, vz: 0, r: 2.5, h: 4, age: 0, life: 1.5 }); ev('cast', 'storm', -13, 1.4, 0, { kind: 'ult', pow: 3 }); }],
+      [1.15, function () { const c = chest(this.d); ev('hit', 'storm', c.x, c.y, c.z, { kind: 'elephant', pow: 3, nx: -1, ny: 0.3, nz: 0 }); setAct(this.d, 'thrown'); this.d.b.vx = 14; this.d.b.vy = 6; }]],
+    tick(t, dt) { flyArc(this.d, dt); } },
+  { name: 'Indra: Rainbow Bow', el: 'storm', cat: 'shots', dur: 3, desc: 'Three prismatic arrows in a tight spread, each a band of the rainbow, arcing slightly; a brief rainbow over the shot.',
+    start() { this.f = makeFighter('storm', -9, 0, Math.PI / 2); setAct(this.f, 'bow'); },
+    at: [[0.3, () => { for (let i = 0; i < 3; i++) { const a = (i - 1) * 0.06; sp.shots.push({ id: nextId++, el: 'storm', kind: 'arrow', i, owner: 'demo', team: 0, pow: 1, x: -8.4, y: 1.5, z: 0, vx: Math.cos(a) * 34, vy: 2.5, vz: Math.sin(a) * 34, r: 0.12, age: 0, life: 0.7, grav: true }); } ev('cast', 'storm', -8.4, 1.5, 0, { kind: 't2' }); }]] },
+  { name: 'Indra: Storm Mantle, Cloud Ride, Thunder Grip', el: 'storm', cat: 'status', dur: 6, desc: 'Storm Mantle: arcs crawl over his body; a striker is shocked back (mantle arc). Then Cloud Ride: a small storm cloud under him. Then Thunder Grip: grab, arcs, and the throw.',
+    start() { this.f = makeFighter('storm', -1, 0, Math.PI / 2); this.d = makeFighter('earth', 0.4, 0, -Math.PI / 2); this.k = -1; },
+    tick(t, dt) {
+      const f = this.f, d = this.d; f.status.mantle = t < 2 ? 1 : 0;
+      const k = Math.floor((t - 0.3) / 0.45); if (t < 2 && k >= 0 && k !== this.k) { this.k = k; setAct(f, BLOWS[k % 4]); this.hit = false; }
+      if (t < 2 && !this.hit && f.at > 0.13 && k >= 0) { this.hit = true; meleeHitOn(f, d, k % 4); if (k === 1) arc('storm', 'mantle', chest(d), chest(f)); }
+      if (t >= 2 && t < 4) { f.status.fly = 1; const a = (t - 2) * 1.6; f.b.x = -1 + Math.sin(a) * 4; f.b.z = Math.cos(a) * 4 - 4; f.b.y = 2.5; f.yaw = a + Math.PI / 2; f.b.vx = Math.cos(a) * 6; f.b.vz = -Math.sin(a) * 6; f.act = 'fly'; }
+      else if (t >= 4 && f.status.fly) { f.status.fly = 0; f.b.x = -1.2; f.b.z = 0; f.b.y = 0; f.yaw = Math.PI / 2; f.b.vx = f.b.vz = 0; setAct(f, 'grab'); }
+      if (d.status.held > 0) { d.b.x = f.b.x + 0.9; d.b.y = 0.35; d.status.held = Math.max(0.01, d.status.held - dt); }
+      flyArc(d, dt);
+    },
+    at: [[4.2, function () { const c = chest(this.d); ev('grab', 'storm', c.x, c.y, c.z); this.d.status.held = 0.9; this.d.status.stun = 0.6; setAct(this.d, 'held'); }],
+      [5.1, function () { const c = chest(this.d); this.d.status.held = 0; setAct(this.f, 'hurl'); ev('throw', 'storm', c.x, c.y, c.z, { what: 'storm', nx: 1, ny: 0, nz: 0 }); setAct(this.d, 'thrown'); this.d.b.vx = 10; this.d.b.vy = 6; }]] },
+  { name: 'Indra: electrified water', el: 'storm', cat: 'reactions', dur: 4, desc: 'A Spark Bolt into a slick of water electrifies it: a crawling web of sparks and short arcs; a foe standing in it is shocked.',
+    start() { this.f = makeFighter('storm', -9, 0, Math.PI / 2); zone('slick', 'water', 1, 0, 3, 3.8); this.d = makeFighter('fire', 1.5, 0.5, -1.5); },
+    at: [[0.3, () => shoot('storm', 'bolt', 2, -8.5, 1.3, 0, 1, 0.1, 0, 60, { r: 0.18 })], [0.5, () => { ev('react', 'storm', 1, 0.3, 0, { kind: 'shock', what: 'shock' }); zone('shock', 'storm', 1, 0, 3, 3.2, { h: 1 }); }]] },
+  // Yama
+  { name: 'Yama: Danda Strikes, staff blows and Kaladanda', el: 'shade', cat: 'shots', dur: 5.5, desc: 'Heavy bolts of force (dark at the heart, a crimson rim, a shadow wake); three staff blows with trails from the tip; then he hurls the staff of judgment end over end (charged: crimson).',
+    start() { this.f = makeFighter('shade', -10, 0, Math.PI / 2); wall('earth', 'stone', 6, -2.5, 6, { hp: 250, maxHp: 250, delay: 0 }); this.d = makeFighter('wind', -8.3, 1.5, -Math.PI / 2); this.k = -1; },
+    tick(t) {
+      const f = this.f; f.charge = t > 3.2 && t < 4.2 ? Math.min(1, (t - 3.2) / 0.9) : 0;
+      const k = Math.floor((t - 1.3) / 0.6); if (t > 1.3 && k < 3 && k !== this.k) { this.k = k; setAct(f, ['staffL', 'staffR', 'staffSpin'][k]); f.yaw = 1.0; this.hit = false; }
+      if (!this.hit && f.at > 0.2 && k >= 0 && k < 3) { this.hit = true; meleeHitOn(f, this.d, k === 2 ? 3 : k); }
+      if (t > 3.1) { f.yaw = Math.PI / 2; if (f.act !== 'idle' && f.charge <= 0) setAct(f, 'idle'); }
+    },
+    at: [[0.2, () => shoot('shade', 'bolt', 1, -9.5, 1.3, 0.1, 6, 1.4, -1.5, 34, { r: 0.28 })], [0.6, () => shoot('shade', 'bolt', 1, -9.5, 1.3, 0, 6, 1.4, 1.2, 34, { r: 0.3 })],
+      [4.2, () => shoot('shade', 'danda', 3, -9.5, 1.4, 0, 6, 1.4, 0, 30, { r: 0.4 })]] },
+  { name: 'Yama: Gate of Naraka', el: 'shade', cat: 'constructs', dur: 5, desc: 'A dark basalt gate rises (6 blocks, 6 x 3.5 m, crimson-lit cracks) from a pool of shadow; grasping shadows lick up both faces and reach for a foe; a Spark Bolt chips it.',
+    start() { this.f = makeFighter('shade', -10, 0, Math.PI / 2); for (let i = 0; i < 6; i++) sp.constructs.push({ id: nextId++, gid: 77, el: 'shade', kind: 'gate', owner: 'demo', team: 0, x: 1, y: 0, z: -2.5 + i, w: 0.7, h: 3.5, d: 1, hp: 110, maxHp: 110, age: 0, life: 4.8, rise: 0, delay: i * 0.06 });
+      zone('grasp', 'shade', 1, -2.5, 3, 4.8, { x1: 1, z1: 2.5 }); this.d = makeFighter('fire', -1.5, 1, Math.PI / 2); this.d.status.slow = 1; },
+    tick(t) { this.d.b.x = -1.5 + Math.sin(t) * 0.4; },
+    at: [[2.4, () => shoot('storm', 'bolt', 2, 9, 1.3, 0, -9, 1.3, 0.5, 60, { r: 0.18, team: 1 })]] },
+  { name: 'Yama: Shadow Walk and the Pasha', el: 'shade', cat: 'moves', dur: 4.5, desc: 'He sinks into his shadow and slides 10 m (a dark pool and wake, untouchable); then the noose: a rope of light from his hand that snares the foe, who is bound (root sigil, coils) and dragged.',
+    start() { this.f = makeFighter('shade', -9, 0, Math.PI / 2); this.d = makeFighter('water', 9, 0, -Math.PI / 2); },
+    tick(t, dt) { const f = this.f, d = this.d; if (t > 0.3 && t < 0.75) { f.b.x += 22 * dt; f.act = 'blink'; f.status.inv = 1; } else { f.status.inv = 0; if (f.act === 'blink') setAct(f, 'idle'); }
+      if (t > 2.0 && t < 3.2 && d.status.root > 0) d.b.x = Math.max(f.b.x + 2.5, d.b.x - 5 * dt); d.status.root = Math.max(0, d.status.root - dt); },
+    at: [[0.3, function () { zone('shadow', 'shade', this.f.b.x, 0, 0.8, 0.5, { af: this.f, owner: this.f.id }); }],
+      [1.5, function () { setAct(this.f, 'noose'); const h = { x: this.f.b.x + 0.4, y: 1.35, z: 0.2 }; sp.shots.push({ id: nextId++, el: 'shade', kind: 'noose', owner: this.f.id, team: 0, pow: 2, x: h.x, y: h.y, z: h.z, ox: h.x, oy: h.y, oz: h.z, vx: 40, vy: 0, vz: -0.4, r: 0.4, age: 0, life: 0.4 }); }],
+      [1.85, function () { const c = chest(this.d); ev('hit', 'shade', c.x, c.y, c.z, { kind: 'noose', pow: 2, nx: -1, ny: 0, nz: 0 }); this.d.status.root = 1.2; }]] },
+  { name: 'Yama ultimate: Final Judgment', el: 'shade', cat: 'ults', dur: 4, desc: 'A great wheel of dharma turns on the ground (two dozen spokes, the scales of justice at its hub) and closes like a seal; after 1 s the verdict: a column of violet-white light, and every foe inside is marked.',
+    start() { this.f = makeFighter('shade', -11, 3, Math.PI / 2); this.d = [makeFighter('fire', 1, 2, 0), makeFighter('wind', 3.5, -2, 0)]; },
+    at: [[0.2, () => { zone('telegraph', 'shade', 2, 0, 7, 1, { what: 'judgment' }); }], [1.2, function () { ev('impact', 'shade', 2, 0, 0, { kind: 'judgment', what: 'judgment', pow: 3 }); for (const d of this.d) { const c = chest(d); ev('hit', 'shade', c.x, c.y, c.z, { kind: 'judgment', pow: 3, nx: 0, ny: 1, nz: 0 }); d.status.mark = 5; } }]] },
+  { name: 'Yama: Soul Drain and Karma Mirror', el: 'shade', cat: 'status', dur: 5, desc: 'Soul Drain: a stream of pale wisps from the victim to him; he is restored. Karma Mirror: a mirror-like shell; each blow he takes flashes it and is handed back (mirror arc).',
+    start() { this.f = makeFighter('shade', -2, 0, Math.PI / 2); this.d = makeFighter('fire', 4, 0.5, -Math.PI / 2); this.z = zone('drain', 'shade', -2, 0, 12, 1.5, { af: this.f, owner: this.f.id, tgt: this.d.id }); setAct(this.f, 'drain'); },
+    tick(t) { this.f.status.mirror = t > 2 ? 1 : 0; if (t > 1.6 && this.f.act === 'drain') setAct(this.f, 'idle'); },
+    at: [0.25, 0.5, 0.75, 1.0, 1.25].map((s) => [s, function () { const c = chest(this.d), y = chest(this.f); arc('shade', 'drain', c, y); ev('heal', 'shade', y.x, y.y, y.z, { kind: 'drain' }); }]).concat(
+      [[2.6, () => shoot('fire', 'bolt', 2, 4, 1.3, 0.5, -2, 1.3, 0, 30, { team: 1 })], [3.6, () => shoot('fire', 'bolt', 2, 4, 1.3, -0.5, -2, 1.3, 0, 30, { team: 1 })]]),
+    shotTick(s) { if (s.el === 'fire' && s.x < -1.6) { const y = chest(this.f), c = chest(this.d); ev('hit', 'fire', s.x, s.y, s.z, { pow: 2, nx: 1, ny: 0, nz: 0 }); arc('shade', 'mirror', y, c); removeFrom(sp.shots, s); return false; } } },
+  { name: 'Yama: Buffalo Charge', el: 'shade', cat: 'moves', dur: 3.5, desc: 'He rides his spectral buffalo forward at 18 m/s (act ride): dark body, crimson rim, bone-white horns; hooves throwing shadow and embers; a foe in the way is hit and pushed.',
+    start() { this.f = makeFighter('shade', -10, 0, Math.PI / 2); this.d = makeFighter('earth', 4, 0, -Math.PI / 2); },
+    tick(t, dt) { const f = this.f; if (t > 0.3 && t < 1.5) { f.b.x += 18 * dt; f.b.vx = 18; f.b.z = Math.sin(t * 2) * 1.2; f.act = 'ride'; } else { f.b.vx = 0; if (f.act === 'ride') setAct(f, 'idle'); } flyArc(this.d, dt); },
+    at: [[0.3, function () { zone('buffalo', 'shade', this.f.b.x, 0, 1.5, 1.2, { af: this.f, owner: this.f.id }); }], [1.05, function () { const c = chest(this.d); ev('hit', 'shade', c.x, c.y, c.z, { kind: 'buffalo', pow: 2, nx: -1, ny: 0.3, nz: 0 }); setAct(this.d, 'thrown'); this.d.b.vx = 12; this.d.b.vy = 5; }]] },
+  { name: "Yama: Death's Shroud", el: 'shade', cat: 'zones', dur: 5, desc: 'A dome of darkness (radius 5) with a crimson rim stays where it was cast; dark inside, but not black (step the camera in with demo.follow); a fire bolt burns its edge.',
+    start() { this.f = makeFighter('shade', 0, 0, Math.PI / 2); this.d = makeFighter('wind', 2.5, 1, -2); this.z = zone('shroud', 'shade', 0, 0, 5, 4.8, { h: 4 }); },
+    at: [[3, function () { ev('react', 'fire', -4.6, 1.3, 0, { kind: 'burnaway', what: 'burnaway' }); this.z.r = 3.5; }]] },
+  { name: 'Yama: Shade Drift and the Grip of Judgment', el: 'shade', cat: 'flight', dur: 5, desc: 'He drifts as a shadow (a dark wake, crimson motes); then grabs a foe (bound coils), heals, and casts him off marked.',
+    start() { this.f = makeFighter('shade', 0, 0, 0); this.f.status.fly = 1; this.d = makeFighter('fire', 0, 0, -Math.PI / 2); },
+    tick(t, dt) { const f = this.f, d = this.d;
+      if (t < 2.5) { const a = t * 1.3; f.b.x = Math.sin(a) * 4; f.b.z = Math.cos(a) * 4 - 2; f.b.y = 2.2; f.yaw = a + Math.PI / 2; f.b.vx = Math.cos(a) * 5; f.b.vz = -Math.sin(a) * 5; f.act = 'fly'; }
+      else if (f.status.fly) { f.status.fly = 0; f.b.y = 0; f.b.x = -1.2; f.b.z = 0; f.yaw = Math.PI / 2; d.b.x = 0.4; d.b.z = 0; setAct(f, 'grab'); }
+      if (d.status.held > 0) { d.b.x = f.b.x + 0.9; d.b.y = 0.35; d.status.held = Math.max(0.01, d.status.held - dt); }
+      flyArc(d, dt); },
+    at: [[2.7, function () { const c = chest(this.d); ev('grab', 'shade', c.x, c.y, c.z); this.d.status.held = 0.9; setAct(this.d, 'held'); const y = chest(this.f); ev('heal', 'shade', y.x, y.y, y.z, { kind: 'grab' }); }],
+      [3.7, function () { const c = chest(this.d); this.d.status.held = 0; this.d.status.mark = 5; setAct(this.f, 'hurl'); ev('throw', 'shade', c.x, c.y, c.z, { what: 'shade', nx: 1, ny: 0, nz: 0 }); setAct(this.d, 'thrown'); this.d.b.vx = 9; this.d.b.vy = 5; }]] },
+  // the arena hazards
+  { name: 'Hazards: lava and ice', els: ['fire', 'water', 'storm', 'shade'], el: 'fire', cat: 'hazards', dur: 5, desc: 'A fighter standing in lava: burning feet, embers, the burn on the body. A fighter sliding on ice: frost puffs from the boots, frost scuffs.',
+    start() { this.a = makeFighter('earth', 14.5, 0, 0); this.a.status.burn = 1; this.b = makeFighter('shade', 13, 8, Math.PI / 2); },
+    tick(t) { const b = this.b, v = Math.sin(t * 2.2) * 7; b.b.vx = v; b.b.x = 14.5 + Math.cos(t * 2.2) * -3.2; b.b.onGround = true; this.a.b.x = 14.5 + Math.sin(t) * 1.2; } },
+];
+// the realm's fires (flames.js), #only=flames: the four kinds near, at 30 m and at 80 m, each at k 0.5, 1 and 1.5 and
+// once leaning (wrath pulling it toward Agni); a row of 40 diyas at 30 m; demo.flameView('near'|'mid'|'far'|'top'|'rise')
+let FL = null;
+const KINDS = ['diya', 'torch', 'brazier', 'pyre'], KSP = [0.3, 0.8, 1.7, 3.4];
+function buildFlames() {
+  FL = createFlames(scene, { max: 256 });
+  for (const D of [0, 30, 80]) {
+    const sc = Math.max(1, D / 12); let x0 = -9 * sc;
+    KINDS.forEach((kind, ki) => {
+      [0.5, 1, 1.5, 1].forEach((k, j) => {
+        const x = x0 + j * KSP[ki] * sc, z = -D - (ki === 0 ? 2 : 0), i = FL.add({ x, y: kind === 'diya' ? 0.06 : kind === 'torch' ? 1.6 : kind === 'brazier' ? 0.9 : 0.15, z, kind });
+        FL.set(i, k, j === 3 ? 0.7 : 0, j === 3 ? -0.2 : 0);
+      });
+      x0 += KSP[ki] * 4.2 * sc;
+    });
+  }
+  for (let i = 0; i < 40; i++) FL.add({ x: -10 + i * 0.5, y: 0.06, z: -26, kind: 'diya' });
+}
+act({ name: 'Realm fires (flames.js)', el: 'fire', cat: 'flames', dur: 30, desc: 'Diyas, torches, braziers and pyres at strength 0.5, 1 and 1.5 and leaning, near, at 30 m and at 80 m, and a row of 40 diyas: steady at every distance, no flickering points.',
+  start() { if (!FL) buildFlames(); FL.meshes.forEach((m) => { m.visible = true; }); }, });
+for (const a of DEVA) act(a);
+// ------------------------------------------------------------------ round 4 (docs/ROUND4.md sections 2-6, 9)
+// #only=wrath | combos | finishers | emotes | mounts | props. Stand-in capsules hold the fighters' acts and statuses; the
+// numbers (durations, delays, radii) come from elements.js. A small realm is built beside them: a ring of fires
+// (flames.js, the arena's flames), a pool, a destruct manager with props (destruct.js, the arena's destruct).
+const R4 = { fl: null, D: null };
+const R4ARENA = ctx.arena;
+function realm4() {
+  if (!R4.fl) {
+    R4.fl = createFlames(scene, { max: 64 });
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; R4.fl.add({ x: Math.cos(a) * 11, y: 1.1, z: Math.sin(a) * 11, kind: i % 3 ? 'torch' : 'brazier' }); }
+    for (let i = 0; i < 16; i++) R4.fl.add({ x: -6 + i * 0.8, y: 0.06, z: -12, kind: 'diya' });
+    R4ARENA.flames = R4.fl.sources; R4ARENA.flamesF = R4.fl;
+    R4ARENA.water = [{ x0: -16, x1: -10, z0: 6, z1: 12, y: 0.02 }];
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshStandardMaterial({ color: 0x0d3550, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.85 }));
+    pool.rotation.x = -Math.PI / 2; pool.position.set(-13, 0.02, 9); scene.add(pool); R4.pool = pool;
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, m = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, i % 3 ? 1.1 : 0.9, 10), new THREE.MeshStandardMaterial({ color: 0x5a4a3a, roughness: 0.8 })); m.position.set(Math.cos(a) * 11, (i % 3 ? 1.1 : 0.9) / 2, Math.sin(a) * 11); scene.add(m); }
+  }
+  if (!R4.D) {
+    R4ARENA.colliders = []; R4.D = createDestruct(scene, R4ARENA, { style: 'mandir' }); R4ARENA.destruct = R4.D;
+    for (const [kind, x, z] of [['pillar', -6, -8], ['tree', -2, -8], ['lamp', 2, -8], ['statue', 6, -8], ['urn', 9, -6], ['crate', -9, -6]]) R4.D.add({ kind, x, y: 0, z, yaw: 0.3 });
+  }
+}
+const W4 = (el) => EL[el].wrath;
+function strike4(el, f, foe) {
+  const W = W4(el), g = 0, c = chest(foe);
+  if (W.kind === 'serpent') { let s = null, bd = 1e9; for (const q of ctx.arena.flames || []) { const d = Math.hypot(q.x - foe.b.x, q.z - foe.b.z); if (d < bd) { bd = d; s = q; } } s = s || { x: f.b.x, y: 2, z: f.b.z };
+    const dx = c.x - s.x, dy = c.y - s.y, dz = c.z - s.z, L = Math.hypot(dx, dy, dz) || 1; sp.shots.push({ id: nextId++, el, kind: 'serpent', owner: f.id, team: 0, x: s.x, y: s.y + 0.6, z: s.z, vx: dx / L * W.speed, vy: dy / L * W.speed, vz: dz / L * W.speed, r: W.r, age: 0, life: W.life, sx: s.x, sy: s.y, sz: s.z, tgt: foe.id, homing: 1 }); }
+  else if (W.kind === 'rubble') { const p = (R4.D && R4.D.rubble[0]) || { x: f.b.x + 2, y: 0, z: f.b.z }; for (let k = 0; k < W.rocks; k++) sp.shots.push({ id: nextId++, el, kind: 'rubble', owner: f.id, team: 0, x: p.x + (k - 0.5) * 1.2, y: p.y + 1.2 + k * 0.3, z: p.z, vx: 0, vy: 0, vz: 0, r: W.r, age: 0, life: 3, wait: W.wait + W.stagger * k, sx: p.x, sy: p.y, sz: p.z, tgt: foe.id, ballistic: 1 }); }
+  else if (W.kind === 'twister') zone('twister', el, f.b.x, f.b.z, W.radius, W.dur, { h: W.h, tgt: foe.id, chase: W.speed });
+  else { const w = R4ARENA.water[0]; zone(W.kind, el, foe.b.x, foe.b.z, W.radius, W.delay + W.life, { h: W.h || 3, dl: W.delay, tgt: foe.id, sx: W.kind === 'spout' ? (w.x0 + w.x1) / 2 : NaN, sy: 0, sz: W.kind === 'spout' ? (w.z0 + w.z1) / 2 : NaN }); }
+}
+// the wrath strikes move like spells.js moves them: the serpent turns to its foe, the rocks hang then fly, the twister chases
+function move4(dt) {
+  for (const s of sp.shots) {
+    if (s.homing) { const g = fighters.find((q) => q.id === s.tgt); if (g) { const c = chest(g), sp0 = Math.hypot(s.vx, s.vy, s.vz), dx = c.x - s.x, dy = c.y - s.y, dz = c.z - s.z, L = Math.hypot(dx, dy, dz) || 1, k = Math.min(1, W4('fire').turn * dt); s.vx += (dx / L * sp0 - s.vx) * k; s.vy += (dy / L * sp0 - s.vy) * k; s.vz += (dz / L * sp0 - s.vz) * k; if (L < 0.6) { ev('hit', 'fire', s.x, s.y, s.z, { kind: 'serpent', pow: 2 }); s.age = s.life + 1; } } }
+    if (s.ballistic && s.wait <= 0 && !s.flying) { const g = fighters.find((q) => q.id === s.tgt) || fighters[0], c = chest(g), T = 0.55; s.vx = (c.x - s.x) / T; s.vz = (c.z - s.z) / T; s.vy = (c.y - s.y) / T + 0.5 * 28 * T; s.grav = true; s.flying = true; }
+    if (s.kind === 'awaken') s.r = 0.5 + (EL.fire.rage.radius - 0.5) * Math.min(1, s.age / EL.fire.rage.grow);
+  }
+  for (const z of sp.zones) if (z.chase) { const g = fighters.find((q) => q.id === z.tgt); if (g) { const dx = g.b.x - z.x, dz = g.b.z - z.z, L = Math.hypot(dx, dz) || 1, v = Math.min(L, z.chase * dt); z.x += dx / L * v; z.z += dz / L * v; } }
+}
+const ELS6 = ['fire', 'water', 'earth', 'wind', 'storm', 'shade'];
+const SIGNS = { fire: 'Yajna', water: 'Makara', earth: 'Vasundhara', wind: 'Pavana', storm: 'Indradhanush', shade: 'Dharma Tula' };
+for (const el of ELS6) {
+  const N = NAME[el], R = EL[el];
+  act({ name: `${N}: wrath (${R.rage.name}, ${R.wrath.name})`, el, cat: 'wrath', dur: 7.5,
+    desc: `The awakening (a column of ${el}, the mandala, the shock ring), then ${R.rage.time} s of wrath: the standing aura, and every ${R.wrath.every} s the realm answers: ${R.wrath.desc}`,
+    start() { realm4(); this.f = makeFighter(el, 0, 0, 0); this.foes = [makeFighter('earth', 6, 5, -2.4), makeFighter('wind', -6, 6, 2.4)]; this.n = -1; },
+    tick(t, dt) {
+      const f = this.f;
+      if (t < 0.25) setAct(f, 'idle');
+      if (t >= 0.25 && t < 0.25 + R.rage.dur) { if (f.act !== 'awaken') { setAct(f, 'awaken'); sp.shots.push({ id: nextId++, el, kind: 'awaken', owner: f.id, team: 0, x: f.b.x, y: 0.1, z: f.b.z, vx: 0, vy: 0, vz: 0, r: 0.5, age: 0, life: R.rage.grow + 0.08 }); } }
+      else if (f.act === 'awaken') setAct(f, 'idle');
+      f.status.rage = t > 0.25 + R.rage.dur ? R.rage.time : 0;
+      const k = Math.floor((t - 1.4) / R.wrath.every); if (t > 1.4 && k !== this.n) { this.n = k; for (const foe of this.foes.slice(0, R.wrath.n)) strike4(el, f, foe); }
+      for (const foe of this.foes) { foe.b.x += Math.sin(t * 0.7 + foe.b.z) * dt * 0.8; }
+      move4(dt);
+    } });
+  act({ name: `${N}: combos (signature ${R.combo.sig.name}, Flurry, Breaker, Launcher, Smash, Meteor, Ram)`, el, cat: 'combos', dur: 6.5,
+    desc: `L L L H: jab, cross, spin kick and ${R.combo.sig.name} (${R.combo.sig.desc}); then the Flurry's after-images, the Breaker, the Launcher, the Double Smash, the Meteor's ground shock and the Ram.`,
+    start() { this.f = makeFighter(el, -1.4, 0, Math.PI / 2); this.d = makeFighter('earth', 0.6, 0, -Math.PI / 2); this.k = -1; },
+    tick(t, dt) {
+      const f = this.f, d = this.d, seq = [['jabL', 0.3, 0], ['jabR', 0.3, 1], ['mkick', 0.35, 2], ['sig_' + el, 1.1, 9], ['flurry', 1.0, 12], ['breaker', 0.5, 7], ['launcher', 0.55, 8], ['smash2', 0.6, 11], ['meteor', 0.5, 14], ['ramH', 0.5, 15]];
+      let s = 0.2, i = 0; for (; i < seq.length && t > s + seq[i][1]; i++) s += seq[i][1];
+      if (i >= seq.length) { if (f.act !== 'idle') setAct(f, 'idle'); return; }
+      if (i !== this.k) { this.k = i; setAct(f, seq[i][0]); this.hit = 0; }
+      const [a, len, k] = seq[i], H = a.startsWith('sig') ? ({ fire: .3, water: .3, earth: .45, wind: .1, storm: .42, shade: .6 })[el] : 0.16;
+      if (a === 'flurry') { if (Math.floor(f.at / 0.09) > this.hit) { this.hit++; meleeHitOn(f, d, 12); } }
+      else if (!this.hit && f.at >= H) {
+        this.hit = 1; meleeHitOn(f, d, k);
+        if (k === 9) zone('sig', el, f.b.x + 1.4, f.b.z, R.combo.sig.radius || 1.5, 0.9, { what: el, x1: 1, z1: 0, h: 3 });
+        if (k === 14) { tele('mshock', el, d.b.x, d.b.z, 3, 0.2); this.ms = t + 0.2; }
+      }
+      if (this.ms && t >= this.ms) { this.ms = 0; ev('impact', el, d.b.x, 0, d.b.z, { kind: 'mshock', what: 'mshock', pow: 2 }); }
+      d.b.y = a === 'launcher' && f.at > 0.2 ? Math.min(2, (f.at - 0.2) * 6) : Math.max(0, d.b.y - dt * 8);
+    } });
+  act({ name: `${N}: finisher, ${R.finisher.name}`, el, cat: 'finishers', dur: R.finisher.dur + 1.6,
+    desc: `${R.finisher.desc} (${R.finisher.dur} s, the knock-out at ${R.finisher.hit} s). The defeated deva dissolves in ${N.toLowerCase()}; no blood. demo.follow() for the close view.`,
+    start() { this.f = makeFighter(el, -0.6, 0, Math.PI / 2); this.v = makeFighter(el === 'earth' ? 'fire' : 'earth', 0.65, 0, -Math.PI / 2); this.v.fk = ELS6.indexOf(el); this.on = false; },
+    tick(t, dt) {
+      const f = this.f, v = this.v, T = t - 0.4;
+      if (T >= 0 && T < R.finisher.dur) { if (!this.on) { this.on = true; setAct(f, 'finA'); setAct(v, 'finV'); const c = chest(v); ev('fin', el, c.x, c.y, c.z, { kind: 'finisher', what: v.id, pow: v.fk }); } f.status.fin = R.finisher.dur - T; v.status.finv = R.finisher.dur - T; }
+      else if (this.on) { this.on = false; f.status.fin = 0; v.status.finv = 0; setAct(f, 'idle'); }
+      if (T >= R.finisher.hit && v.alive) { v.alive = false; const c = chest(v); ev('hit', el, c.x, c.y, c.z, { kind: 'finisher', what: 'finisher', pow: 3 }); }
+      // the stand-in body follows the story's big moves (fighter.js CH.finV): lifted, drawn down, knelt
+      const lift = el === 'water' ? Math.max(0, Math.min(0.7, (T - 0.5) / 0.9 * 0.7)) * (T < 2.1 ? 1 : 0) : el === 'fire' ? (T > 0.3 && T < 2.0 ? 0.25 : 0) : el === 'wind' ? (T > 2.2 && T < 2.4 ? 0.55 : 0) : 0;
+      v.b.y = el === 'earth' ? -Math.max(0, Math.min(1.5, (T - 0.4) / 1.6 * 1.0 + (T > 2.05 ? 0.5 : 0))) : lift - (T > 2.3 && el !== 'earth' ? 0.45 : 0);
+      v.mesh.visible = v.alive || T < R.finisher.dur;
+    } });
+  act({ name: `${N}: emote, ${SIGNS[el]}`, el, cat: 'emotes', dur: 3.8, desc: R.emotes[3].desc,
+    start() { this.f = makeFighter(el, 0, 0, 0.4); this.on = 0; },
+    tick(t) { if (t > 0.2 && !this.on) { this.on = 1; setAct(this.f, 'em_sign'); } if (this.f.at > 3.2 && this.f.act === 'em_sign') setAct(this.f, 'idle'); } });
+}
+act({ name: 'Emotes: Pranam, Dhyana, Shankha (all six)', els: ELS6, el: 'fire', cat: 'emotes', dur: 4.5, desc: 'Folded hands and a bow, the halo flaring; seated in meditation over a turning mandala; the conch blown, rings of sound in each deva\'s colour.',
+  start() { this.fs = ELS6.map((e, i) => makeFighter(e, -10 + i * 4, 0, 0)); this.on = 0; },
+  tick(t) { if (t > 0.2 && !this.on) { this.on = 1; this.fs.forEach((f, i) => { setAct(f, ['em_pranam', 'em_dhyana', 'em_shankha'][i % 3]); if (i % 3 === 1) f.b.y = 0.38; }); } } });
+for (const [el, kind, z, name, desc] of [['storm', 'airavata', 'Airavata', "Indra rides Airavata (Airavata's Charge)", 'Airavata (mounts.js) under Indra, his seat set from mount.seat; lightning on the elephant, dust at the feet.'],
+  ['shade', 'buffalo', 'buffalo', "Yama rides his buffalo (Buffalo Charge)", 'The black buffalo (mounts.js) under Yama; dark flame at the hooves, crimson embers, dust.']]) {
+  act({ name, el, cat: 'mounts', dur: 4.5, desc, start() { this.f = makeFighter(el, -10, 0, Math.PI / 2); this.z = null; },
+    tick(t, dt) {
+      const f = this.f, sp0 = el === 'storm' ? EL.storm.ult.self.speed : 18;
+      if (t > 0.4 && !this.z) { setAct(f, 'ride'); this.z = zone(kind, el, f.b.x, f.b.z, 2.6, 3.4, { af: f, owner: f.id }); }
+      if (this.z && t < 3.8) { const a = (t - 0.4) * 0.5; f.yaw = Math.PI / 2 - a; f.b.vx = Math.sin(f.yaw) * sp0 * 0.5; f.b.vz = Math.cos(f.yaw) * sp0 * 0.5; f.b.x += f.b.vx * dt; f.b.z += f.b.vz * dt; f.mesh.position.y = (f.seat || 0) + 0.9; }
+      else { f.b.vx = f.b.vz = 0; if (f.act === 'ride') setAct(f, 'idle'); }
+    } });
+}
+act({ name: 'Props: stages, collapse, topple, fire (destruct.js + vfx onStage)', els: ELS6, el: 'earth', cat: 'props', dur: 7, desc: 'A pillar, a tree, a lamp, a statue, an urn and a crate are struck stage by stage: chips, dust, sparks and a sound at each stage; the tree burns; the collapse and the toppled trunk throw dust; blasts shove the pieces.',
+  start() { realm4(); R4.D.reset(); this.k = -1; },
+  tick(t) {
+    const k = Math.floor(t / 0.8); if (k === this.k || k > 7) return; this.k = k;
+    const D = R4.D;
+    if (k === 1) D.ignite(1, 6);
+    for (let i = 0; i < D.list.length; i++) { const p = D.list[i]; if (p.broken) continue; D.hit(i, p.maxHp * 0.36, { x: p.x - 0.4, y: 1.2, z: p.z, dx: 1, dy: 0, dz: 0.3, el: i % 2 ? 'storm' : 'earth' }); ev('impact', 'earth', p.x - 0.5, 1.2, p.z, { kind: 'boulder', pow: 2, nx: -1, ny: 0, nz: 0 }); }
+    if (k === 6) ev('slam', 'earth', 0, 0, -6);
+  } });
+// everything at once: the pools and the budget with every new effect live together
+act({ name: 'All new effects at once', els: ELS, el: 'fire', cat: 'stress', dur: 4, desc: 'Every new zone, burst, status and flight at once (budget check: watch the draw calls and particle counts).',
+  start() {
+    const fs = ELS.map((e, i) => makeFighter(e, -6 + i * 4, 3, 0));
+    fs.forEach((f, i) => { f.status.fly = 1; f.b.y = 2.5; f.act = 'fly'; f.status.veil = 1; f.status.blaze = 1; f.status.armor = 1; });
+    const g = ELS.map((e, i) => makeFighter(e, -6 + i * 4, -3, 0)); g.forEach((f) => { f.status.held = 1; }); g[0].status.hold = 1;
+    zone('firetornado', 'fire', -6, -6, 2.4, 4, { h: 7 }); zone('rain', 'water', 6, -6, 5, 4); zone('blaze', 'fire', 0, 0, 2.6, 4); zone('whirl', 'wind', 3, 0, 1.4, 4, { h: 2.4 });
+    sp.shots.push({ id: nextId++, el: 'water', kind: 'whip', owner: 'demo', team: 0, pow: 1, x: -2, y: 1.3, z: 6, vx: 24, vy: 0, vz: 0, r: 0.5, age: 0, life: 0.55 });
+  },
+  tick(t) { if (Math.floor(t * 4) !== this.q) { this.q = Math.floor(t * 4); ['pillar', 'spike', 'fissure', 'vacuum'].forEach((w, i) => tele(w, ELS[i], -6 + i * 4, 8, w === 'vacuum' ? 4 : 0.9, 0.2)); ev('slam', 'fire', -8, 0, 0); ev('slam', 'earth', 8, 0, 0); ev('throw', 'wind', 0, 1, 8, { what: 'wind' }); ev('heal', 'water', 6, 0, -6); } } });
+
+// ------------------------------------------------------------------ hash options and the loop
+const hash = new URLSearchParams(location.hash.slice(1));
+const fEl = hash.get('el'), fOnly = hash.get('only');
+let playlist = acts.filter((a) => (!fEl || a.els.includes(fEl)) && (!fOnly || a.cat === fOnly));
+if (!playlist.length) playlist = acts.filter((a) => !fOnly || a.cat === fOnly);
+if (!playlist.length) playlist = acts;
+const total = playlist.reduce((s, a) => s + a.dur, 0);
+let T = 0, cur = null, curStart = 0, done = 0;
+
+const $title = document.getElementById('title'), $desc = document.getElementById('desc'), $track = document.getElementById('track'), $stats = document.getElementById('stats');
+function begin(a) {
+  clearAll(); cur = a; done = 0;
+  if (a.start) a.start.call(a);
+  $title.textContent = a.name; $title.style.color = COLORS[a.el] || '#fff';
+  $desc.textContent = a.desc;
+  $track.textContent = `${playlist.indexOf(a) + 1} / ${playlist.length} · ${a.cat}` + (fEl ? ` · el=${fEl}` : '') + (fOnly ? ` · only=${fOnly}` : '');
+}
+function advance(dt) {
+  T += dt; clock += dt;
+  let t = T % total, i = 0;
+  while (t >= playlist[i].dur) { t -= playlist[i].dur; i++; }
+  if (playlist[i] !== cur || t < curStart - 1e-9) begin(playlist[i]);
+  curStart = t;
+  while (done < cur.at.length && cur.at[done][0] <= t) cur.at[done++][1].call(cur);
+  if (cur.tick) cur.tick.call(cur, t, dt);
+  simulate(dt, cur);
+  for (const f of fighters) { f.mesh.position.set(f.b.x, f.b.y + 0.9 + (f.act === 'ride' && f.seat > 0 ? f.seat - 0.55 : 0), f.b.z); f.mesh.rotation.y = f.yaw; f.at += dt; }
+  vfx.update(dt, clock);
+  if (R4.fl) R4.fl.update(dt, clock, camera);
+  if (R4.D) R4.D.update(dt, clock, fighters);
+  if (FL) { const on = cur && cur.cat === 'flames'; FL.meshes.forEach((m) => { m.visible = on; }); if (on) FL.update(dt, clock, camera); }
+  if (fxLightsOff) vfx.groups.lights.forEach((l) => { l.intensity = 0; });
+  sp.events.length = 0;
+  shake = Math.max(0, shake - dt * 3);
+}
+let fps = 60;
+function render() {
+  const sx = (Math.random() - 0.5) * shake * 0.4, sy = (Math.random() - 0.5) * shake * 0.4;
+  camera.position.x += sx; camera.position.y += sy; camera.updateMatrixWorld();
+  renderer.info.reset();
+  composer.render();
+  camera.position.x -= sx; camera.position.y -= sy;
+  const s = vfx.stats();
+  $stats.textContent = `frame draw calls ${renderer.info.render.calls} (incl. bloom passes)\ntriangles ${renderer.info.render.triangles}\nvfx meshes ${s.meshes} · particles ${s.particles}\nrecords ${s.records} · lights ${s.lights} · ${fps.toFixed(0)} fps\nt ${T.toFixed(2)} / ${total.toFixed(1)} s`;
+}
+const seek = parseFloat(hash.get('t'));
+if (Number.isFinite(seek) && seek > 0) for (let i = 0, n = Math.round(seek * 60); i < n; i++) advance(1 / 60);
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(1 / 30, Math.max(0, (now - last) / 1000)); last = now;
+  fps = fps * 0.95 + (dt > 0 ? 1 / dt : 60) * 0.05;
+  controls.update();
+  advance(dt);
+  render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+addEventListener('hashchange', () => location.reload());
+
+window.demo = {
+  vfx, sp, scene, camera, renderer, composer, controls, fighters, acts: playlist,
+  // look at the first stand-in fighter from (dx, dy, dz) away
+  follow(dx = 3, dy = 1.5, dz = 4, i = 0) { const f = fighters[i]; if (!f) return; controls.target.set(f.b.x, f.b.y + 1, f.b.z); camera.position.set(f.b.x + dx, f.b.y + 1 + dy, f.b.z + dz); controls.update(); render(); },
+  // jump to the act whose name contains `name` (or index), then step `at` seconds into it
+  go(name, at = 0.5) { const i = typeof name === 'number' ? name : playlist.findIndex((a) => a.name.toLowerCase().includes(String(name).toLowerCase())); if (i < 0) return null; let t = 0; for (let j = 0; j < i; j++) t += playlist[j].dur; const target = t + Math.min(at, playlist[i].dur - 0.02); for (let n = 0; n < 60 * (total + 2) && !(T % total >= target && T % total < target + 0.02); n++) advance(1 / 60); controls.update(); render(); return cur && cur.name; },
+  names() { return playlist.map((a) => a.name); },
+  get flames() { return FL; },
+  flameView(v = 'near') {
+    const P = { near: [[0.5, 1.7, 7], [0.5, 0.8, 0]], mid: [[0, 2.5, -16], [0, 1, -30]], far: [[0, 4, -60], [0, 1, -80]], top: [[0.5, 40, 4], [0.5, 0, -2]], rise: [[0.5, 18, 12], [0.5, 0, -10]], back: [[0, 3, 10], [0, 1, -40]] }[v] || [[0, 3, 10], [0, 1, -40]];
+    camera.position.set(...P[0]); controls.target.set(...P[1]); controls.update(); render();
+  },
+  night(on = true) { night = on; applyLook(); render(); },
+  step(seconds = 1 / 60) { for (let i = 0, n = Math.max(1, Math.round(seconds * 60)); i < n; i++) advance(1 / 60); controls.update(); render(); return { t: T, act: cur && cur.name, ...vfx.stats(), calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; },
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+services:
+  fourfold:
+    build: .
+    ports:
+      - "3000:3000"      # the game
+      - "3443:3443"      # the same game over https (self-signed): friends on your network need it for the microphone
+    # environment:
+    #   - PUBLIC_HOST=192.168.1.20      # your computer's address on the network: the lobby shows it to friends (inside Docker the game cannot see it)

@@ -1,0 +1,1120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FOURFOLD</title>
+<link rel="icon" href="data:,">
+
+<script>
+/* a rejoin after an arena change (sessionStorage 'fourfold.rejoin' {name, el, color, emblem, t}, younger than 15 s) skips the lobby: show the loading screen from the first paint */
+/* main.js of this round writes the same record under 'ff.rejoin' and removes it as it loads, so both keys are read here, before main.js runs, and the record is kept for hud.js */
+(function () { try { var r = null, t = 0, age = 0;
+  ['fourfold.rejoin', 'ff.rejoin'].forEach(function (k) { if (r) return; var x = JSON.parse(sessionStorage.getItem(k)), xt = x && +x.t, xa = xt && Date.now() - (xt < 1e11 ? xt * 1000 : xt); if (xt && xa < 15000 && typeof x.name === 'string') { r = x; t = xt; age = xa; } });
+  if (r) { window.__ffRejoin = r; document.documentElement.className += ' rejoin'; setTimeout(function () { document.documentElement.className = document.documentElement.className.replace(' rejoin', ''); }, 15000 - age); } } catch (e) {} })();
+</script>
+<style>
+/* ============ tokens ============ */
+:root {
+  --fire: #ff6a1c; --water: #2a9df4; --earth: #c9a15a; --wind: #b8f2d8; --storm: #ffd84a; --shade: #7a3cff;
+  --el: #c9a15a;
+  --gold: #d9b56c; --gold-hi: #f3dca2; --gold-lo: #8a6a35;
+  --hair: rgba(217, 181, 108, .42); --hair-soft: rgba(217, 181, 108, .2);
+  --ink: rgba(14, 11, 16, .78); --ink-deep: rgba(8, 6, 10, .9);
+  --ivory: #f2e8d2; --mute: rgba(242, 232, 210, .62); --dim: rgba(242, 232, 210, .38);
+  --crimson: #c8323c; --hurt: #ff3b3b;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", Georgia, serif;
+  --sans: "Avenir Next", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .9), 0 0 10px rgba(0, 0, 0, .55);
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+html { font-size: clamp(13px, calc(7.4px + .58vw), 19px); }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0c0a10; color: var(--ivory); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#ui { position: fixed; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
+#ui button, #ui input, #ui select { font: inherit; color: inherit; }
+#ui input { -webkit-user-select: text; user-select: text; }   /* Safari cannot type in an input under user-select:none */
+.hide { display: none !important; }
+
+/* shared panel: ink lacquer with a brass hairline and corner brackets */
+.panel {
+  position: relative; pointer-events: auto;
+  background: linear-gradient(180deg, rgba(24, 19, 26, .86), rgba(10, 8, 12, .9));
+  border: 1px solid var(--hair);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .03), inset 0 1px 0 rgba(243, 220, 162, .08), 0 18px 40px rgba(0, 0, 0, .45);
+  border-radius: 3px;
+}
+.panel::before, .panel::after { content: ""; position: absolute; width: .8rem; height: .8rem; border: 1px solid var(--gold); pointer-events: none; }
+.panel::before { top: -4px; left: -4px; border-right: 0; border-bottom: 0; }
+.panel::after { bottom: -4px; right: -4px; border-left: 0; border-top: 0; }
+.eyebrow { font: 600 .66rem/1 var(--sans); letter-spacing: .26em; text-transform: uppercase; color: var(--gold); }
+.rule { height: 1px; background: linear-gradient(90deg, transparent, var(--hair) 18%, var(--hair) 82%, transparent); border: 0; margin: 0; }
+kbd, .gp {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 1.35em; height: 1.35em; padding: 0 .35em; box-sizing: border-box;
+  font: 600 .7rem/1 var(--sans); letter-spacing: .02em; color: var(--ivory);
+  background: linear-gradient(180deg, rgba(60, 50, 40, .9), rgba(28, 22, 18, .95));
+  border: 1px solid rgba(217, 181, 108, .5); border-bottom-width: 2px; border-radius: 3px;
+}
+.gp { border-radius: 1em; }
+kbd svg { width: .7em; height: .95em; }
+/* keyboard glyphs by default, gamepad glyphs when #ui has .pad */
+#ui .gp { display: none; }
+#ui.pad .gp { display: inline-flex; }
+#ui.pad kbd { display: none; }
+.ctl-table kbd, .ctl-table .gp { display: inline-flex !important; }
+
+/* ============ shared form bits (pause menu, host panel, front) ============ */
+.field { display: flex; flex-direction: column; gap: .5rem; }
+.field label, .field .eyebrow { display: block; }
+.btn {
+  pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  padding: .5rem .9rem; font: 600 .72rem/1 var(--sans); letter-spacing: .16em; text-transform: uppercase;
+  background: linear-gradient(180deg, rgba(60, 46, 30, .85), rgba(30, 22, 16, .9)); color: var(--gold-hi);
+  border: 1px solid var(--hair); border-radius: 2px; transition: border-color .2s, background .2s, color .2s;
+}
+.btn:hover { border-color: var(--gold); background: linear-gradient(180deg, rgba(84, 64, 38, .9), rgba(40, 30, 20, .95)); }
+.btn:focus-visible { outline: 1px solid var(--gold-hi); outline-offset: 2px; }
+.btn.ghost { background: transparent; color: var(--mute); }
+.note { font: .74rem/1.35 var(--sans); color: var(--mute); min-height: 1em; }
+.note.err { color: #ff9a8a; }
+.ctl-table { width: 100%; border-collapse: collapse; font: .74rem/1.2 var(--sans); }
+.ctl-table th { text-align: left; font: 600 .56rem/1 var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--dim); padding: 0 0 .4rem; }
+.ctl-table td { padding: .2rem 0; border-top: 1px solid rgba(217, 181, 108, .1); color: var(--ivory); white-space: nowrap; }
+.ctl-table td:first-child { color: var(--mute); padding-right: .6rem; }
+.ctl-table td + td { padding-right: .4rem; }
+.ctl-table kbd, .ctl-table .gp { font-size: .62rem; margin-right: .15rem; }
+
+/* ============ front: title, fighter select, friends, options, controls ============ */
+/* A quiet front over the live court (menu.js moves the camera): a dark, desaturated grade, a faint vignette and film grain,
+   letterbox breathing room, a short left-aligned menu. Only opacity and transform animate; the grain steps a few times a second. */
+#lobby { position: fixed; inset: 0; pointer-events: auto; opacity: 1; transition: opacity .6s var(--ease);
+  --px: clamp(2rem, 6.5vw, 8rem); --py: clamp(1.6rem, 7vh, 5rem); --foot: 2.4rem; }
+#lobby.off { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .35s var(--ease), visibility 0s .35s; }
+.lb-fx { position: absolute; inset: 0; pointer-events: none; transition: opacity 1.1s var(--ease); }
+.lb-grade { -webkit-backdrop-filter: saturate(.42) brightness(.78); backdrop-filter: saturate(.42) brightness(.78); }
+.lb-frame { background: linear-gradient(180deg, rgba(3, 2, 5, .82) 0, rgba(3, 2, 5, 0) 13%, rgba(3, 2, 5, 0) 80%, rgba(3, 2, 5, .88) 100%),
+  radial-gradient(125% 95% at 50% 46%, transparent 52%, rgba(3, 2, 5, .62) 100%); }
+.lb-side { background: linear-gradient(90deg, rgba(5, 4, 7, .84) 0, rgba(5, 4, 7, .55) 32%, rgba(5, 4, 7, 0) 60%); }
+.lb-scrim { opacity: 0; background: linear-gradient(90deg, rgba(5, 4, 7, .9) 0, rgba(5, 4, 7, .74) 58%, rgba(5, 4, 7, .5) 100%); }
+.lb-sides { opacity: 0; background: linear-gradient(90deg, rgba(5, 4, 7, .88) 0, rgba(5, 4, 7, .66) 24%, rgba(5, 4, 7, 0) 38%, rgba(5, 4, 7, 0) 60%, rgba(5, 4, 7, .72) 70%, rgba(5, 4, 7, .9) 100%); }
+#lobby[data-scr="fighter"] .lb-grade { opacity: .3; }
+#lobby[data-scr="fighter"] .lb-side { opacity: 0; }
+#lobby[data-scr="fighter"] .lb-sides { opacity: 1; }
+#lobby[data-scr="friends"] .lb-scrim, #lobby[data-scr="options"] .lb-scrim, #lobby[data-scr="controls"] .lb-scrim { opacity: 1; }
+.lb-grain { position: absolute; inset: -64px; pointer-events: none; opacity: .085; will-change: transform; animation: lb-grain 1.1s steps(1, end) infinite;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 240px 240px; }
+@keyframes lb-grain { 0% { transform: translate(0, 0); } 20% { transform: translate(-31px, 17px); } 40% { transform: translate(22px, -27px); } 60% { transform: translate(-13px, -41px); } 80% { transform: translate(37px, 29px); } }
+#lobby.off .lb-grain { animation: none; }
+
+/* screens: one shown at a time, fading up */
+.scr { position: absolute; top: var(--py); left: var(--px); right: var(--px); bottom: calc(var(--py) + var(--foot)); display: none; }
+.scr.on { display: block; animation: scr-in .6s var(--ease) both; }
+@keyframes scr-in { from { opacity: 0; transform: translateY(.45rem); } }
+.scr-h { margin: 0; font: 500 .7rem/1 var(--sans); letter-spacing: .42em; text-transform: uppercase; color: var(--gold); }
+.scr-sub { margin: 0; font: 600 .58rem/1 var(--sans); letter-spacing: .32em; text-transform: uppercase; color: var(--dim); }
+.mvh { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+#lobby .grp > .mvh, #lobby .pw > .mvh { padding-bottom: .5rem; border-bottom: 1px solid var(--hair-soft); }
+#lobby .mvh .note { min-height: 0; font-size: .66rem; text-align: right; color: var(--gold-hi); }
+/* a quiet text button: small caps and a rule that draws in on focus */
+#ui .lk { position: relative; pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; gap: .45rem; padding: .35rem 0; background: none; border: 0;
+  font: 600 .62rem/1 var(--sans); letter-spacing: .26em; text-transform: uppercase; color: var(--gold); transition: color .25s; }
+.lk::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--gold-hi); transform: scaleX(0); transform-origin: 0 50%; transition: transform .35s var(--ease); }
+#ui .lk:hover, #ui .lk:focus-visible, #ui .lk.pf { color: var(--gold-hi); }
+.lk:hover::after, .lk:focus-visible::after, .lk.pf::after { transform: scaleX(1); }
+#lobby kbd, #lobby .gp { background: none; border: 1px solid rgba(242, 232, 210, .3); border-bottom-width: 1px; color: var(--mute); font-size: .58rem; letter-spacing: .04em; }
+/* focus inside the front: a thin line and a soft glow, never a box */
+#lobby .pf, #lobby :focus-visible { outline: none; box-shadow: 0 2px 0 -1px rgba(243, 220, 162, .75); text-shadow: 0 0 14px rgba(243, 220, 162, .5); }
+#lobby .sw.pf, #lobby .sw:focus-visible { outline: 1px solid var(--gold-hi); outline-offset: 3px; }
+#lobby .acard.lrealm.pf, #lobby .acard.lrealm:focus-visible { box-shadow: none; transform: translateX(.35rem); }
+#lobby .acard.lrealm:hover:not(:disabled) { transform: translateX(.35rem); }
+#lobby .acard.lrealm.pf b, #lobby .acard.lrealm:focus-visible b { color: var(--ivory); text-shadow: 0 0 14px rgba(243, 220, 162, .45); }
+#lobby .lk.pf, #lobby .lk:focus-visible, #lobby .mi.pf, #lobby .mi:focus, #lobby .elcard.pf, #lobby .elcard:focus, #lobby #lobby-join.pf, #lobby #lobby-join:focus-visible, #lobby .go.pf, #lobby .go:focus-visible { outline: none; box-shadow: none; }
+
+/* title */
+#scr-title.on { display: flex; flex-direction: column; justify-content: center; gap: 2.8rem; padding-bottom: 6vh; }
+.title { margin: 0; font: 400 3.2rem/1 var(--serif); letter-spacing: .5em; text-transform: uppercase; color: rgba(243, 220, 162, .94);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, .45), 0 0 32px rgba(0, 0, 0, .55); }
+.tagline { margin: 1rem 0 0; font: italic 400 1.02rem/1.35 var(--serif); letter-spacing: .03em; color: var(--mute); }
+.mlist { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; margin-left: .1rem; }
+#ui .mi { position: relative; pointer-events: auto; cursor: pointer; padding: .62rem 0; background: none; border: 0; text-align: left;
+  font: 500 .84rem/1 var(--sans); letter-spacing: .36em; text-transform: uppercase; color: var(--mute);
+  transition: color .35s, transform .5s var(--ease), text-shadow .35s; }
+.mi::before { content: ""; position: absolute; left: -2.6rem; top: 50%; width: 1.8rem; height: 1px; background: linear-gradient(90deg, transparent, var(--gold-hi));
+  transform: scaleX(0); transform-origin: 100% 50%; transition: transform .5s var(--ease); }
+#ui .mi:focus, #ui .mi.pf { color: var(--ivory); transform: translateX(.7rem); text-shadow: 0 0 18px rgba(243, 220, 162, .4); }
+.mi:focus::before, .mi.pf::before { transform: scaleX(1); }
+.seats { margin: 0; font: 600 .58rem/1 var(--sans); letter-spacing: .3em; text-transform: uppercase; color: var(--dim); }
+.realm b { font-weight: 600; color: var(--mute); margin-left: .6rem; }
+#lobby.intro .brand, #lobby.intro .mi, #lobby.intro .seats { animation: lb-in 1s var(--ease) both; animation-delay: calc(.3s + var(--i, 0) * .14s); }
+#lobby.intro .mi { --i: 2; } #lobby.intro .mi + .mi { --i: 3; } #lobby.intro .mi + .mi + .mi { --i: 4; } #lobby.intro .mi + .mi + .mi + .mi { --i: 5; } #lobby.intro .seats { --i: 7; }
+@keyframes lb-in { from { opacity: 0; transform: translateY(.5rem); } }
+
+/* fighter select: devas and Customize on the left, the deva in the middle (3D), his powers and the one action on the right */
+#scr-fighter.on { display: grid; grid-template-columns: minmax(15rem, 20rem) 1fr minmax(17rem, 22rem); grid-template-rows: minmax(0, 1fr); column-gap: 2rem; }
+.fs-left { grid-column: 1; display: flex; flex-direction: column; gap: 1.3rem; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 4px; margin: -4px; }
+.fs-right { grid-column: 3; display: flex; flex-direction: column; gap: 1.2rem; min-height: 0; }
+.fs-info { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 1.6rem; padding: 4px; margin: -4px; }
+.fs-left::-webkit-scrollbar, .fs-info::-webkit-scrollbar { display: none; }
+.devas { display: flex; flex-direction: column; }
+.elcard { --c: var(--earth); position: relative; pointer-events: auto; cursor: pointer; display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;
+  padding: .6rem .2rem .6rem 1.15rem; background: none; border: 0; border-bottom: 1px solid rgba(217, 181, 108, .1); text-align: left; transition: transform .45s var(--ease); }
+.elcard::before { content: ""; position: absolute; left: 0; top: 50%; width: .6rem; height: 1px; background: var(--c); opacity: 0; transform: scaleX(.2); transform-origin: 0 50%; transition: opacity .3s, transform .45s var(--ease); }
+.elcard .nm { font: 400 1.16rem/1.1 var(--serif); letter-spacing: .08em; color: var(--mute); transition: color .3s, text-shadow .3s; white-space: nowrap; }
+.elcard .tg { font: 600 .56rem/1 var(--sans); letter-spacing: .26em; text-transform: uppercase; color: var(--dim); white-space: nowrap; transition: color .3s; }
+.elcard.sel .nm { color: var(--ivory); }
+.elcard.sel .tg { color: color-mix(in srgb, var(--c) 70%, #fff); }
+.elcard.sel::before { opacity: 1; transform: none; box-shadow: 0 0 8px var(--c); }
+.elcard:focus, .elcard.pf { transform: translateX(.35rem); }
+.elcard:focus .nm, .elcard.pf .nm { text-shadow: 0 0 16px color-mix(in srgb, var(--c) 45%, transparent); }
+.elcard.coming { opacity: .4; cursor: default; }
+.custom { display: flex; flex-direction: column; gap: .75rem; padding-top: .3rem; }
+.cz-row { display: grid; grid-template-columns: 4.4rem minmax(0, 1fr); align-items: center; gap: .8rem; }
+.cz-l { font: 600 .56rem/1 var(--sans); letter-spacing: .24em; text-transform: uppercase; color: var(--dim); }
+#ui #lobby-name { pointer-events: auto; width: 100%; box-sizing: border-box; padding: .3rem 0 .35rem; font: 400 1.05rem/1.2 var(--serif); letter-spacing: .05em;
+  background: transparent; border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; color: var(--ivory); transition: border-color .25s; }
+#lobby #lobby-name:focus { outline: none; box-shadow: none; border-bottom-color: var(--gold-hi); }
+#lobby-name::placeholder { color: var(--dim); font-style: italic; }
+.swatches { display: flex; flex-wrap: wrap; gap: .42rem; align-items: center; }
+.sw { width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .6); cursor: pointer; padding: 0; pointer-events: auto; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 0 0 1px var(--hair-soft); transition: transform .25s var(--ease), box-shadow .2s; }
+.sw:hover { transform: scale(1.12); }
+.sw.sel { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 0 0 2px #0b090d, 0 0 0 3px var(--gold-hi); }
+.sw-custom { position: relative; overflow: hidden; background: conic-gradient(#e74c3c, #f1c40f, #2ecc71, #3498db, #9b59b6, #e74c3c); }
+.sw-custom input { position: absolute; inset: -6px; width: calc(100% + 12px); height: calc(100% + 12px); opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.emblem { display: flex; align-items: center; gap: .9rem; }
+.emblem-frame { position: relative; flex: none; width: 2.5rem; height: 2.5rem; border: 1px dashed var(--hair); border-radius: 2px; display: grid; place-items: center; }
+.emblem-frame canvas { position: absolute; inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); }
+.emblem-frame .ph { width: 1.1rem; height: 1.1rem; color: var(--dim); }
+.emblem-frame.has { border-style: solid; border-color: var(--gold); }
+.emblem-frame.has .ph { display: none; }
+#lobby-emblem { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+#lobby-emblem-note { margin-left: 5.2rem; font-size: .66rem; color: var(--dim); }
+#lobby-emblem-note.err { color: #ff9a8a; }
+.chosen .nm { font: 400 2.3rem/1.05 var(--serif); letter-spacing: .12em; color: color-mix(in srgb, var(--el) 30%, var(--ivory)); text-shadow: 0 0 26px color-mix(in srgb, var(--el) 30%, transparent), 0 2px 12px rgba(0, 0, 0, .6); }
+.chosen .ep { margin-top: .55rem; font: italic 1.04rem/1.3 var(--serif); color: var(--ivory); }
+.chosen .tg { margin-top: .5rem; font: .8rem/1.45 var(--sans); color: var(--mute); }
+#lobby-prev-t { color: color-mix(in srgb, var(--el) 45%, var(--gold)); }
+#lobby-slots { list-style: none; margin: .45rem 0 0; padding: 0; }
+#lobby-slots li { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: baseline; gap: .6rem; padding: .3rem 0; font: .86rem/1.3 var(--sans); color: var(--ivory); }
+#lobby-slots li b { font: 600 .55rem/1 var(--sans); letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
+.fs-go { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: .5rem; }
+#lobby-msg { text-align: right; font: italic .95rem/1.3 var(--serif); color: #ffb4a4; text-shadow: var(--shadow); min-height: 0; }
+#lobby-msg:empty { display: none; }
+#ui #lobby-join, #ui .go { position: relative; pointer-events: auto; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: 1rem 0 .95rem; background: none; border: 0; border-bottom: 1px solid var(--gold-lo);
+  font: 500 .95rem/1 var(--sans); letter-spacing: .36em; text-transform: uppercase; color: var(--gold-hi); transition: color .3s, text-shadow .3s, border-color .3s; }
+#lobby-join::after, .go::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: linear-gradient(90deg, var(--gold-hi), color-mix(in srgb, var(--el) 70%, var(--gold-hi)));
+  transform: scaleX(0); transform-origin: 0 50%; transition: transform .5s var(--ease); box-shadow: 0 0 10px rgba(243, 220, 162, .5); }
+#ui #lobby-join:hover, #ui #lobby-join:focus-visible, #ui #lobby-join.pf, #ui .go:hover, #ui .go:focus-visible, #ui .go.pf { color: #fff6e2; text-shadow: 0 0 18px rgba(243, 220, 162, .45); }
+#lobby-join:hover::after, #lobby-join:focus-visible::after, #lobby-join.pf::after, .go:hover::after, .go:focus-visible::after, .go.pf::after { transform: scaleX(1); }
+#lobby-join:disabled { opacity: .5; cursor: default; }
+#lobby-join .keys { display: inline-flex; gap: .3rem; }
+
+/* play with friends */
+#scr-friends.on { display: grid; grid-template-columns: minmax(17rem, 27rem) minmax(18rem, 30rem); grid-template-rows: auto minmax(0, 1fr); column-gap: clamp(2rem, 7vw, 7rem); row-gap: 1.6rem; align-content: start; }
+#scr-friends > .scr-h { grid-column: 1 / -1; }
+.fr-col { display: flex; flex-direction: column; gap: 1.7rem; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 4px; margin: -4px; }
+.fr-col::-webkit-scrollbar { display: none; }
+.grp { display: flex; flex-direction: column; gap: .5rem; }
+.lr-row { display: grid; grid-template-columns: 6.6rem minmax(0, 1fr); gap: .7rem; align-items: center; }
+.lr-row.hide, #host .hide { display: none; }
+#lr-type { flex-wrap: wrap; }
+#lr-type-blurb { min-height: 2.4em; margin-top: .45rem; }
+#lobby #lr-type button { padding-right: .1rem; }
+.lr-l { font: 600 .55rem/1.3 var(--sans); letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
+.lrealms { display: flex; flex-direction: column; }
+#scr-friends .fr-col { gap: 1.15rem; }
+@media (max-height: 960px) { #lobby .lrealms button span { display: none; } #lobby .lrealms button { padding-top: .35rem; padding-bottom: .35rem; } }      /* the realm blurbs give way so the whole setup fits without scrolling */
+#ui #lobby .acard.lrealm { transition: transform .45s var(--ease); display: grid; grid-template-columns: .5rem minmax(0, 1fr) auto; column-gap: .9rem; row-gap: .2rem; align-items: center; padding: .48rem .2rem .5rem 0;
+  background: none; border: 0; border-bottom: 1px solid rgba(217, 181, 108, .08); border-radius: 0; box-shadow: none; opacity: 1; }
+#lobby .acard.lrealm .as { grid-row: 1 / 3; width: .5rem; height: .5rem; border-radius: 50%; background: var(--a1); box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); }
+#lobby .acard.lrealm b { padding: 0; font: 400 1rem/1.1 var(--serif); letter-spacing: .05em; color: var(--mute); transition: color .3s; }
+#lobby .acard.lrealm span { grid-column: 2; padding: 0; display: block; font: .66rem/1.25 var(--sans); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lobby .acard.lrealm.sel b { color: var(--ivory); }
+#lobby .acard.lrealm.sel .as { box-shadow: 0 0 0 1px rgba(0, 0, 0, .5), 0 0 10px var(--a1); }
+#lobby .acard.lrealm::after { content: none; }
+#lobby .acard.lrealm.here::after { content: "here"; position: static; grid-column: 3; grid-row: 1 / 3; transform: none; padding: 0; background: none; font: 600 .52rem/1 var(--sans); letter-spacing: .26em; text-transform: uppercase; color: var(--gold); }
+#ui #lobby .acard.lrealm:disabled { opacity: .55; }
+#ui #lobby .acard.lrealm:disabled.sel { opacity: 1; }
+#lobby .seg { background: none; border: 0; gap: .25rem 1.2rem; }
+#lobby .seg button { flex: none; padding: .38rem 0 .34rem; background: none; border: 0; border-bottom: 1px solid transparent; font: 500 .8rem/1 var(--sans); letter-spacing: .04em; color: var(--mute); }
+#lobby .seg button:hover { color: var(--ivory); }
+#lobby .seg button.sel { background: none; color: var(--gold-hi); border-bottom-color: var(--gold); }
+#ui #lobby .seg button:disabled { text-decoration: none; background: none; color: rgba(242, 232, 210, .28); opacity: 1; }
+#ui #lobby .seg button:disabled.sel { color: var(--gold-hi); }
+.inv { display: flex; align-items: center; gap: .9rem; font: .66rem/1.3 var(--sans); color: var(--dim); }
+.inv code { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; font: 500 .72rem/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ivory); }
+#ui .inv button { flex: none; pointer-events: auto; cursor: pointer; padding: .3rem 0; background: none; border: 0; font: 600 .58rem/1 var(--sans); letter-spacing: .24em; text-transform: uppercase; color: var(--gold); }
+#ui .inv button:hover { color: var(--gold-hi); }
+.inv.main code { font-size: .84rem; color: var(--gold-hi); }
+#lr-invite { display: grid; gap: .25rem; }
+#lr-invite .note { font-size: .66rem; color: var(--dim); }
+.lr-priv { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 2rem; padding-top: .3rem; }
+.lr-code { display: flex; align-items: center; gap: .9rem; }
+#ui #lr-code { pointer-events: auto; width: 8.5rem; box-sizing: border-box; padding: .3rem 0; background: transparent; border: 0; border-bottom: 1px solid var(--hair); border-radius: 0;
+  font: 500 .9rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .22em; text-transform: uppercase; color: var(--ivory); }
+#lobby #lr-code:focus { outline: none; box-shadow: none; border-bottom-color: var(--gold-hi); }
+#lr-code::placeholder { color: var(--dim); letter-spacing: .12em; text-transform: none; font-family: var(--sans); font-size: .78rem; }
+#scr-friends .go { margin-top: .4rem; }
+
+/* options (the pause menu's own settings, moved here while it shows) and controls */
+#scr-options.on { display: flex; flex-direction: column; gap: 1.8rem; }
+#opt-box { width: min(27rem, 100%); min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 4px; margin: -4px; }
+.settings { display: flex; flex-direction: column; gap: .95rem; }
+#lobby .settings { gap: 1.25rem; }
+#lobby .settings .eyebrow, #lobby .settings .toggle { font: 600 .58rem/1.2 var(--sans); letter-spacing: .26em; text-transform: uppercase; color: var(--mute); }
+#lobby .settings .toggle select { text-transform: none; letter-spacing: .02em; font: 500 .8rem/1 var(--sans); }
+#lobby .settings .vol-row > span[id]:not(.note) { font: 600 .72rem/1 var(--sans); color: var(--ivory); }
+#set-bright-val { font: 600 .72rem/1 var(--sans); color: var(--mute); }
+#scr-controls.on { display: flex; flex-direction: column; gap: 1.2rem; }
+#scr-controls > .mvh { justify-content: flex-start; gap: 2.4rem; }
+.ctl-box { flex: 1 1 auto; min-height: 0; max-width: 46rem; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--hair) transparent; padding-right: .6rem; }
+#lobby .ctl-table { font-size: .78rem; }
+#lobby .ctl-table td { padding: .26rem 0; }
+#lobby .ctl-table kbd, #lobby .ctl-table .gp { font-size: .6rem; }
+
+/* footer: the keys of this screen */
+.lhint { position: absolute; left: var(--px); right: var(--px); bottom: calc(var(--py) * .55); display: flex; flex-wrap: wrap; gap: .4rem 1.8rem; pointer-events: none;
+  font: 600 .56rem/1 var(--sans); letter-spacing: .24em; text-transform: uppercase; color: var(--dim); }
+.lhint > span { display: inline-flex; align-items: center; gap: .3rem; }
+#lobby .lhint kbd, #lobby .lhint .gp { letter-spacing: 0; font-size: .55rem; }
+#lobby[data-scr="title"] .lh-back, #lobby:not([data-scr="fighter"]) .lh-moves { display: none; }
+@media (max-width: 760px) {
+  #scr-fighter.on, #scr-friends.on { display: flex; flex-direction: column; gap: 1.4rem; overflow-y: auto; }
+  .fs-left, .fs-right, .fs-info, .fr-col { overflow: visible; min-height: auto; }
+  .title { font-size: 2.2rem; letter-spacing: .32em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-grain, .scr.on, #lobby.intro .brand, #lobby.intro .mi, #lobby.intro .seats { animation: none; }
+  .mi, .elcard, .mi::before, .lk::after, #lobby-join::after, .go::after { transition: none; }
+}
+#lobby-controls { min-height: 0; }
+
+/* ============ in-game HUD ============ */
+#hud { position: fixed; inset: 0; transition: opacity .3s; }
+#hud.off { opacity: 0; visibility: hidden; }
+.shade-top { position: absolute; left: 0; right: 0; top: 0; height: 7rem; background: linear-gradient(180deg, rgba(6, 4, 8, .45), transparent); }
+.shade-bot { position: absolute; left: 0; right: 0; bottom: 0; height: 11rem; background: radial-gradient(60% 100% at 50% 100%, rgba(6, 4, 8, .6), transparent 75%); }
+
+/* fighters list, top left */
+#flist { position: absolute; top: 1.1rem; left: 1.2rem; display: flex; flex-direction: column; gap: .3rem; min-width: 12rem; }
+.frow { display: grid; grid-template-columns: .55rem 1fr auto; grid-template-rows: auto 3px; column-gap: .5rem; row-gap: .22rem; align-items: center;
+  padding: .32rem .6rem .38rem; background: linear-gradient(90deg, rgba(10, 8, 12, .72), rgba(10, 8, 12, .2)); border-left: 1px solid var(--hair-soft); transition: opacity .3s; }
+.frow { grid-template-columns: .7rem 1fr auto auto; grid-template-rows: auto 4px; }
+.frow .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--c, #888); box-shadow: 0 0 6px var(--c, #888); justify-self: center; }
+.frow .nm { font: 500 .78rem/1 var(--sans); color: var(--ivory); text-shadow: var(--shadow); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 10rem; }
+.frow .tag { font: 600 .52rem/1 var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--gold); }
+.frow .hpn { min-width: 1.6rem; text-align: right; font: 600 .66rem/1 var(--sans); color: var(--mute); text-shadow: var(--shadow); }
+.frow .fbar { grid-column: 2 / 5; height: 4px; background: rgba(255, 255, 255, .12); overflow: hidden; border-radius: 1px; }
+.frow .fbar i { display: block; height: 100%; background: var(--c, #ddd); box-shadow: 0 0 4px var(--c, #ddd); transform-origin: 0 50%; transition: transform .15s linear; }
+.frow.me { border-left-color: var(--gold); }
+.frow.ally { border-left-color: #7fb0ff; }
+.frow.ally .tag { color: #a9c8ff; }
+.frow.teamed { border-left: 2px solid var(--tc); }
+.frow.ko { opacity: .5; }
+.frow.ko .nm { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, .4); }
+.frow.ko .dot { width: auto; height: auto; background: none; box-shadow: none; font: .8rem/1 var(--sans); color: #ffb0a0; }
+.frow.ko .dot::before { content: "\2620"; }
+.frow.ko .hpn { color: #ff9a8a; }
+.fhead { margin-top: .25rem; padding-left: .6rem; font: 600 .56rem/1 var(--sans); letter-spacing: .24em; text-transform: uppercase; color: var(--c); text-shadow: var(--shadow); }
+
+/* kill feed, top right */
+#feed { position: absolute; top: 1.1rem; right: 1.2rem; display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; }
+.fline { max-width: 26rem; padding: .34rem .7rem; font: 500 .8rem/1.2 var(--sans); color: var(--ivory); text-shadow: var(--shadow);
+  background: linear-gradient(270deg, rgba(10, 8, 12, .75), rgba(10, 8, 12, .15)); border-right: 2px solid var(--c, var(--gold));
+  opacity: 0; transform: translateX(.6rem); transition: opacity .6s, transform .35s var(--ease); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fline.on { opacity: 1; transform: none; }
+
+/* match bar, top centre */
+#mbar { position: absolute; top: .9rem; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .35rem; text-shadow: var(--shadow); opacity: 0; transition: opacity .3s; }
+#mbar.on { opacity: 1; }
+.mrow { display: flex; align-items: center; gap: 1.1rem; }
+#m-mode { font: 600 .6rem/1 var(--sans); letter-spacing: .3em; text-transform: uppercase; color: var(--gold); }
+.mcenter { display: flex; flex-direction: column; align-items: center; min-width: 6.5rem; padding: .3rem 1rem .35rem;
+  background: linear-gradient(180deg, rgba(10, 8, 12, .78), rgba(10, 8, 12, .5)); border: 1px solid var(--hair-soft); border-top: 1px solid var(--gold); }
+#m-timer { font: 500 1.65rem/1 var(--sans); letter-spacing: .04em; color: var(--ivory); }
+#m-timer.urgent { color: #ff8a6a; }
+#m-phase { font: italic .8rem/1.1 var(--serif); color: var(--gold-hi); }
+#m-round { font: 600 .56rem/1 var(--sans); letter-spacing: .22em; text-transform: uppercase; color: var(--mute); margin-top: .2rem; }
+.sgroup { display: flex; flex-direction: column; align-items: center; gap: .25rem; min-width: 5rem; }
+.sgroup .nm { font: 500 .66rem/1 var(--sans); color: var(--mute); max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pips { display: flex; gap: .3rem; }
+.pip { width: .62rem; height: .62rem; transform: rotate(45deg); border: 1px solid var(--c, var(--gold)); box-sizing: border-box; transition: background .3s, box-shadow .3s; }
+.pip.on { background: var(--c, var(--gold)); box-shadow: 0 0 8px var(--c, var(--gold)); }
+#m-lives { display: flex; gap: .9rem; flex-wrap: wrap; justify-content: center; max-width: 40rem; }
+.life { display: flex; align-items: baseline; gap: .35rem; font: 500 .66rem/1 var(--sans); color: var(--mute); }
+.life b { font-weight: 400; letter-spacing: .1em; color: var(--c, var(--gold)); }
+.life.out { opacity: .4; }
+#m-wait { font: italic .9rem/1.2 var(--serif); color: var(--gold-hi); padding: .35rem 1rem; background: rgba(10, 8, 12, .55); border: 1px solid var(--hair-soft); }
+#m-practice { font: 600 .66rem/1.2 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: #fff3d6; padding: .3rem .8rem; background: rgba(90, 60, 10, .55); border: 1px solid var(--gold); }
+
+/* crosshair */
+#xhair { position: absolute; left: 50%; top: 50%; width: 4.4rem; height: 4.4rem; transform: translate(-50%, -50%); overflow: visible; }
+#xhair .halo { stroke: rgba(0, 0, 0, .75); stroke-width: 3; fill: none; stroke-linecap: round; }
+#xhair .core { stroke: #fff; stroke-width: 1.3; fill: none; stroke-linecap: round; }
+#xhair .dot { fill: #fff; stroke: rgba(0, 0, 0, .8); stroke-width: 1; }
+#xh-charge { opacity: 0; transition: opacity .12s; }
+#xh-charge.on { opacity: 1; }
+#xh-track { stroke: rgba(0, 0, 0, .45); stroke-width: 3.5; fill: none; }
+#xh-track2 { stroke: rgba(255, 255, 255, .28); stroke-width: 1.2; fill: none; }
+#xh-ring { stroke: var(--el); stroke-width: 2.4; fill: none; stroke-linecap: butt; filter: drop-shadow(0 0 2px var(--el)); transition: stroke .15s; }
+#xh-charge.p3 #xh-ring { stroke: #fff; filter: drop-shadow(0 0 4px var(--el)) drop-shadow(0 0 2px #fff); }
+#xh-ticks line { stroke: rgba(255, 255, 255, .55); stroke-width: 1.4; }
+#xh-charge.p2 #xh-ticks line:nth-child(2), #xh-charge.p3 #xh-ticks line { stroke: #fff; }
+#xh-hit, #xh-kill { opacity: 0; transform-origin: 0 0; }   /* hud.js scales about (32,32) itself */
+#xh-hit line { stroke: #fff; stroke-width: 1.6; stroke-linecap: round; }
+#xh-kill line { stroke: #ff4a3a; stroke-width: 2.4; stroke-linecap: round; filter: drop-shadow(0 0 3px #ff4a3a); }
+
+/* damage direction */
+#hurt { position: absolute; left: 50%; top: 50%; width: 20rem; height: 20rem; transform: translate(-50%, -50%); overflow: visible; }
+#hurt { filter: drop-shadow(0 0 6px rgba(255, 40, 40, .8)); }
+#hurt path { fill: none; stroke: var(--hurt); stroke-width: 7; stroke-linecap: round; opacity: 0; }
+
+/* floating numbers */
+#pops { position: absolute; inset: 0; overflow: hidden; }
+.pop { position: absolute; left: 0; top: 0; font: 700 1.05rem/1 var(--sans); color: #fff; white-space: nowrap; will-change: transform, opacity; opacity: 0;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .9), 0 0 6px rgba(0, 0, 0, .7), 0 0 12px rgba(0, 0, 0, .35); }
+
+/* bottom dock */
+#dock { position: absolute; left: 50%; bottom: 1.3rem; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .45rem; }
+.vitals { width: 25rem; display: flex; flex-direction: column; gap: .32rem; }
+.vrow { display: flex; align-items: center; gap: .6rem; }
+#status { display: flex; flex-wrap: wrap; flex: 1; min-width: 0; gap: .4rem; min-height: 1.55rem; align-items: flex-end; }
+.st { display: none; align-items: center; gap: .3rem; height: 1.45rem; padding: 0 .5rem 0 .35rem; font: 600 .7rem/1 var(--sans); color: #fff; text-shadow: var(--shadow);
+  background: rgba(10, 8, 12, .7); border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); border-radius: 2px; }
+.st.on { display: inline-flex; animation: st-in .25s var(--ease); }
+.st svg { width: .95rem; height: .95rem; color: var(--c); filter: drop-shadow(0 0 3px var(--c)); }
+@keyframes st-in { from { transform: translateY(.3rem); opacity: 0; } }
+.elbadge { font: 400 .95rem/1 var(--serif); letter-spacing: .14em; color: color-mix(in srgb, var(--el) 62%, #fff); text-shadow: var(--shadow); margin-left: auto; }
+.bar { position: relative; flex: 1; height: .95rem; background: rgba(8, 6, 10, .78); border: 1px solid var(--hair); overflow: hidden;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .6); }
+.bar i { position: absolute; inset: 0; transform-origin: 0 50%; }
+#hp-ghost { background: linear-gradient(180deg, #fff3e0, #f6c9a8); opacity: .85; }
+#hp-fill { background: linear-gradient(180deg, color-mix(in srgb, var(--el) 55%, #fff) 0, var(--el) 45%, color-mix(in srgb, var(--el) 70%, #000) 100%);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--el) 60%, transparent); transition: background .3s; }
+.bar.hp::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(0, 0, 0, .45) calc(10% - 1px) 10%); pointer-events: none; }
+.bar.hp.low #hp-fill { background: linear-gradient(180deg, #ff8f86, var(--crimson) 50%, #7a1018); animation: lowpulse 1s ease-in-out infinite; }
+@keyframes lowpulse { 50% { filter: brightness(1.35); } }
+#hp-num { width: 2.6rem; text-align: right; font: 600 1.2rem/1 var(--sans); color: var(--ivory); text-shadow: var(--shadow); }
+.bar.fo { height: .38rem; border-color: var(--hair-soft); }
+#fo-fill { background: linear-gradient(90deg, #cfe3ff, #f6efd9); box-shadow: 0 0 6px rgba(220, 230, 255, .5); }
+#fo-num { width: 2.6rem; text-align: right; font: 600 .66rem/1 var(--sans); color: var(--mute); text-shadow: var(--shadow); }
+.lbl { width: 1.6rem; font: 600 .52rem/1 var(--sans); letter-spacing: .16em; color: var(--dim); text-shadow: var(--shadow); }
+
+.slots { display: flex; align-items: flex-end; gap: .45rem; margin-top: .15rem; }
+.slot { --sz: 3.35rem; position: relative; width: var(--sz); height: var(--sz); box-sizing: border-box;
+  background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--el) 22%, rgba(20, 15, 20, .92)), rgba(8, 6, 10, .9) 75%);
+  border: 1px solid color-mix(in srgb, var(--el) 55%, var(--hair)); border-radius: 3px; transition: border-color .2s, filter .25s, opacity .25s; }
+.slot .ic { position: absolute; inset: 22% 22% 26%; color: color-mix(in srgb, var(--el) 50%, #fff); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--el) 70%, transparent)); transition: color .2s, filter .2s; }
+.slot .ic svg { width: 100%; height: 100%; display: block; }
+.slot .cd { position: absolute; inset: 0; --cd: 0; background: conic-gradient(rgba(4, 3, 6, .78) calc(var(--cd) * 1turn), transparent 0); border-radius: 2px; }
+.slot .cdt { position: absolute; inset: 0; display: grid; place-items: center; font: 700 1rem/1 var(--sans); color: #fff; text-shadow: var(--shadow); }
+.slot .key { position: absolute; left: 50%; bottom: -.55rem; transform: translateX(-50%); display: flex; }
+.slot .key kbd, .slot .key .gp { font-size: .58rem; min-width: 1.5em; height: 1.5em; }
+.slot.cool .ic { color: rgba(255, 255, 255, .35); filter: none; }
+.slot.low { filter: grayscale(.85) brightness(.7); }
+.slot.low .ic { color: rgba(170, 170, 190, .6); filter: none; }
+.slot.ping { animation: ping .45s var(--ease); }
+@keyframes ping { 0% { box-shadow: 0 0 0 0 var(--el); } 100% { box-shadow: 0 0 0 .5rem transparent; } }
+.slot.ult { --sz: 4.2rem; border-radius: 50%; border-color: var(--gold); margin-left: .35rem;
+  background: radial-gradient(circle at 50% 35%, rgba(30, 22, 26, .95), rgba(8, 6, 10, .95)); overflow: visible; }
+.slot.ult .fill { position: absolute; inset: 3px; border-radius: 50%; overflow: hidden; }
+.slot.ult .fill::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 100%; transform-origin: 50% 100%; transform: scaleY(var(--u, 0));
+  background: linear-gradient(0deg, color-mix(in srgb, var(--el) 85%, #000), color-mix(in srgb, var(--el) 60%, #fff)); opacity: .55; transition: transform .2s linear; }
+.slot.ult .cd { border-radius: 50%; }
+.slot.ult .pct { position: absolute; left: 50%; top: -1.05rem; transform: translateX(-50%); font: 600 .62rem/1 var(--sans); color: var(--gold-hi); text-shadow: var(--shadow); letter-spacing: .06em; }
+.slot.ult.ready { border-color: var(--gold-hi); animation: ultpulse 1.4s ease-in-out infinite; }
+.slot.ult.ready .fill::before { opacity: .85; }
+.slot.ult.ready .ic { color: #fff; }
+@keyframes ultpulse { 0%, 100% { box-shadow: 0 0 0 1px rgba(243, 220, 162, .4), 0 0 12px color-mix(in srgb, var(--el) 50%, transparent); }
+  50% { box-shadow: 0 0 0 2px rgba(243, 220, 162, .8), 0 0 26px var(--el); } }
+.dashes { display: flex; flex-direction: column; gap: .35rem; margin-left: .3rem; align-self: center; }
+.dash { width: .55rem; height: 1.15rem; border: 1px solid color-mix(in srgb, var(--el) 70%, #fff); transform: skewX(-18deg); transition: background .2s, box-shadow .2s; }
+.dash.on { background: var(--el); box-shadow: 0 0 8px var(--el); }
+/* techniques 1-4: a 2 x 2 block of named tiles left of the main slots (no icons: the name is the label) */
+.techs { display: grid; grid-template-columns: repeat(2, 6rem); gap: .5rem .35rem; margin-right: .4rem; align-self: center; }
+.slot.tech { width: 6rem; height: 2.05rem; display: flex; align-items: center; gap: .35rem; padding: 0 .35rem 0 .3rem; }
+.slot.tech .cd { background: linear-gradient(90deg, rgba(4, 3, 6, .8) calc(var(--cd) * 100%), transparent 0); }
+.slot.tech .key { position: static; transform: none; flex: none; }
+.slot.tech .tn { position: relative; flex: 1; min-width: 0; font: 600 .68rem/1.12 var(--sans); color: var(--ivory); text-shadow: var(--shadow);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.slot.tech .tc { position: absolute; top: -.45rem; right: .25rem; padding: .08rem .25rem; font: 600 .58rem/1 var(--sans); color: #cfe3ff; background: rgba(8, 6, 10, .92); border: 1px solid var(--hair-soft); border-radius: 2px; }
+.slot.tech .tc:empty { display: none; }
+.slot.tech .cdt { inset: 50% .2rem auto auto; transform: translateY(-50%); display: block; padding: .12rem .22rem; font-size: .78rem; background: rgba(4, 3, 6, .72); border-radius: 2px; }
+.slot.tech .cdt:empty { display: none; }
+.slot.tech.cool .tn { color: rgba(255, 255, 255, .45); }
+.slot.tech.low .tc { color: #ff9a8a; border-color: rgba(255, 120, 100, .5); }
+/* grab and flight hints, right of the dashes */
+.hints { display: flex; flex-direction: column; gap: .3rem; margin-left: .45rem; align-self: center; }
+.hint { display: flex; align-items: center; gap: .3rem; height: 1.5rem; padding: 0 .45rem 0 .25rem; font: 600 .68rem/1 var(--sans); letter-spacing: .06em; color: var(--dim);
+  background: rgba(8, 6, 10, .6); border: 1px solid rgba(217, 181, 108, .14); border-radius: 2px; transition: color .15s, border-color .15s, box-shadow .15s; white-space: nowrap; }
+.hint kbd, .hint .gp { font-size: .62rem; opacity: .55; }
+.hint i { font: italic .6rem/1 var(--serif); color: var(--gold-hi); letter-spacing: 0; }
+.hint i:empty { display: none; }
+.hint.on { color: #fff; border-color: var(--el); box-shadow: 0 0 10px color-mix(in srgb, var(--el) 45%, transparent); }
+.hint.on kbd, .hint.on .gp { opacity: 1; }
+.hint.ask { color: var(--ivory); border-color: var(--hair); }
+
+/* overlays */
+#vignette { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(150, 0, 10, .55) 85%, rgba(90, 0, 6, .85) 100%); }
+#frost { position: absolute; inset: 0; opacity: 0; transition: opacity .25s;
+  background: radial-gradient(ellipse at center, transparent 38%, rgba(190, 235, 255, .35) 70%, rgba(225, 248, 255, .85) 100%),
+    repeating-conic-gradient(from 10deg at 50% 50%, rgba(255, 255, 255, .0) 0 7deg, rgba(255, 255, 255, .07) 7deg 8deg); }
+#frost.on { opacity: 1; }
+#frost .lbl2 { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); font: 400 1.4rem/1 var(--serif); letter-spacing: .4em; color: #e8fbff; text-shadow: 0 0 12px #6fd0ff, var(--shadow); }
+#blind { position: absolute; inset: 0; opacity: 0; transition: opacity .5s;
+  background: radial-gradient(ellipse 70% 60% at 50% 50%, rgba(214, 208, 198, .55), rgba(190, 182, 170, .85)); }
+#blind.on { opacity: 1; }
+#ko { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; visibility: hidden; transition: opacity .5s, visibility 0s .5s;
+  background: radial-gradient(ellipse at center, rgba(10, 6, 10, .35), rgba(10, 6, 10, .85)); backdrop-filter: grayscale(.8); -webkit-backdrop-filter: grayscale(.8); }
+#ko.on { opacity: 1; visibility: visible; transition: opacity .5s; }
+.ko-in { text-align: center; text-shadow: var(--shadow); }
+#ko-title { font: 400 3rem/1 var(--serif); letter-spacing: .3em; color: #f0d0c0; }
+#ko-sub { margin-top: .8rem; font: italic 1.05rem/1.2 var(--serif); color: var(--mute); }
+#ko-count { margin-top: 1.1rem; font: 300 3.4rem/1 var(--sans); color: var(--gold-hi); }
+
+/* toast and card */
+#toast { position: fixed; left: 50%; bottom: 13.2rem; width: max-content; max-width: 90vw; box-sizing: border-box; transform: translate(-50%, .5rem); padding: .45rem 1.1rem; font: 500 .88rem/1.2 var(--sans); color: var(--ivory);
+  text-shadow: var(--shadow); background: linear-gradient(90deg, transparent, rgba(10, 8, 12, .75) 15%, rgba(10, 8, 12, .75) 85%, transparent); opacity: 0; transition: opacity .3s, transform .3s var(--ease); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+#card { position: fixed; left: 50%; top: 30%; width: max-content; max-width: 92vw; transform: translate(-50%, -50%) scale(.96); text-align: center; opacity: 0; transition: opacity .35s, transform .5s var(--ease); pointer-events: none; }
+#card.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+#card-title { font: 400 3.6rem/1.05 var(--serif); letter-spacing: .22em; color: var(--gold-hi); text-wrap: balance;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, .55), 0 0 24px rgba(0, 0, 0, .6), 0 0 40px rgba(217, 181, 108, .3); }
+#card-sub { margin-top: .7rem; font: italic 1.15rem/1.2 var(--serif); color: var(--ivory); text-shadow: var(--shadow); }
+.card-rule { display: flex; align-items: center; justify-content: center; gap: .7rem; margin: .7rem auto 0; width: 18rem; }
+.card-rule::before, .card-rule::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--gold)); }
+.card-rule::after { transform: scaleX(-1); }
+.card-rule i { width: .45rem; height: .45rem; transform: rotate(45deg); background: var(--gold); }
+
+/* host panel: a centred sheet, realms in a row on top */
+#host { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -47%); width: min(54rem, 94vw); max-height: 92vh; box-sizing: border-box; padding: .9rem 1.1rem 1rem; opacity: 0; visibility: hidden;
+  transition: opacity .3s, transform .4s var(--ease), visibility 0s .3s; display: flex; flex-direction: column;
+  background: linear-gradient(180deg, rgba(22, 17, 24, .97), rgba(10, 8, 12, .97)); }
+#host.on { opacity: 1; visibility: visible; transform: translate(-50%, -50%); transition: opacity .3s, transform .4s var(--ease); }
+.hbody { display: flex; flex-direction: column; gap: .6rem; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 0 .1rem; }
+#host h3, #menu h2, #scoreboard h2 { margin: 0; font: 400 1.25rem/1 var(--serif); letter-spacing: .14em; color: var(--gold-hi); }
+.arenas { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.4rem, 1fr)); gap: .45rem; }
+.acard { --a1: #d9b56c; --a2: #3a2a1a; position: relative; display: flex; flex-direction: column; gap: .3rem; text-align: left; cursor: pointer; padding: .35rem .35rem .5rem; min-width: 0;
+  background: rgba(10, 8, 12, .8); border: 1px solid var(--hair-soft); border-radius: 3px; transition: border-color .2s, box-shadow .2s, transform .2s var(--ease); }
+.acard:hover:not(:disabled) { transform: translateY(-2px); border-color: color-mix(in srgb, var(--a1) 60%, transparent); }
+.acard .as { height: 2.2rem; border-radius: 2px; background: linear-gradient(180deg, var(--a2) 0, color-mix(in srgb, var(--a1) 55%, var(--a2)) 55%, var(--a1) 100%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+.acard b { padding: 0 .2rem; font: 400 .92rem/1.1 var(--serif); letter-spacing: .05em; color: var(--ivory); }
+.acard span { padding: 0 .2rem; font: .64rem/1.3 var(--sans); color: var(--mute); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.acard.sel { border-color: var(--a1); box-shadow: 0 0 0 1px color-mix(in srgb, var(--a1) 45%, transparent), 0 8px 22px color-mix(in srgb, var(--a1) 25%, transparent); }
+.acard.sel::after { content: "Here"; position: absolute; top: .55rem; right: .55rem; padding: .1rem .3rem; font: 600 .48rem/1 var(--sans); letter-spacing: .16em; text-transform: uppercase; color: #0c0a10; background: var(--gold-hi); border-radius: 2px; }
+#ui .acard:disabled { cursor: default; }
+#ui .acard:disabled:not(.sel) { opacity: .5; }
+.hcols { display: grid; grid-template-columns: 1.1fr 1fr auto; gap: .8rem 1.4rem; align-items: start; }
+.hcol { display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
+.hgo { align-self: end; align-items: stretch; min-width: 11rem; }
+.seg { display: flex; flex-wrap: wrap; gap: 1px; background: var(--hair-soft); border: 1px solid var(--hair-soft); }
+.seg button { flex: 1 1 auto; cursor: pointer; padding: .42rem .5rem; font: 500 .72rem/1 var(--sans); color: var(--mute); background: rgba(10, 8, 12, .92); border: 0; transition: background .2s, color .2s; }
+.seg button:hover { color: var(--ivory); }
+.seg button.sel { background: linear-gradient(180deg, rgba(90, 68, 38, .95), rgba(50, 38, 22, .95)); color: var(--gold-hi); }
+.seg.col { flex-direction: column; }
+.seg.col button { text-align: left; padding: .4rem .7rem; }
+#ui .seg button:disabled { cursor: default; color: rgba(242, 232, 210, .22); text-decoration: line-through; background: rgba(10, 8, 12, .92); }
+#host-seats b { color: var(--gold-hi); font-weight: 600; }
+#host-start { padding: .85rem 1rem; font-size: .8rem; color: #fff3d6; background: linear-gradient(180deg, #5a161b, #2e090c); border-color: var(--gold); }
+.padhint { display: none; font: .62rem/1.4 var(--sans); color: var(--mute); text-align: center; }
+#ui.pad .padhint { display: block; }
+.padhint .gp { display: inline-flex !important; font-size: .54rem; margin: 0 .1rem; }
+@media (max-width: 760px) { .hcols { grid-template-columns: 1fr 1fr; } .hgo { grid-column: 1 / -1; } }
+/* the element under the gamepad cursor */
+#ui .pf { outline: 2px solid var(--gold-hi); outline-offset: 2px; box-shadow: 0 0 14px rgba(243, 220, 162, .5); position: relative; z-index: 1; }
+#ui .range.pf { outline-offset: 4px; }
+
+/* arena loading screen: shown after a realm is chosen, and instead of the lobby while a rejoin is in progress */
+#arena-load { position: fixed; inset: 0; z-index: 50; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 1.1rem; pointer-events: auto;
+  background: radial-gradient(ellipse at 50% 42%, rgba(40, 28, 20, .96), rgba(8, 6, 10, .99) 70%); }
+#arena-load.on, html.rejoin #arena-load { display: flex; }
+html.rejoin #lobby { display: none; }
+#arena-load .al-mark { width: 4.2rem; height: 4.2rem; border: 1px solid var(--hair); border-radius: 50%; position: relative; animation: al-spin 6s linear infinite; }
+#arena-load .al-mark::before, #arena-load .al-mark::after { content: ""; position: absolute; inset: .7rem; border: 1px solid var(--gold); transform: rotate(45deg); }
+#arena-load .al-mark::after { inset: 1.15rem; background: var(--gold); opacity: .8; }
+@keyframes al-spin { to { transform: rotate(360deg); } }
+#al-name { font: 400 1.6rem/1.2 var(--serif); letter-spacing: .16em; color: var(--gold-hi); text-align: center; padding: 0 1rem; }
+#al-sub { font: italic 1rem/1.2 var(--serif); color: var(--mute); }
+
+/* scoreboard */
+#scoreboard { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -48%); width: min(44rem, 90vw); padding: 1.3rem 1.5rem 1.4rem; opacity: 0; visibility: hidden;
+  transition: opacity .2s, transform .3s var(--ease), visibility 0s .2s; }
+#results { position: fixed; z-index: 61; left: 50%; top: 46%; transform: translate(-50%, -48%); width: min(34rem, 90vw); padding: 1.3rem 1.5rem 1.2rem; opacity: 0; visibility: hidden; pointer-events: none; border-color: var(--gold);
+  transition: opacity .35s, transform .4s var(--ease), visibility 0s .35s; }
+#results.on { opacity: 1; visibility: visible; transform: translate(-50%, -50%); transition: opacity .35s, transform .4s var(--ease); }
+#results h2 { font-size: 1.9rem; letter-spacing: .3em; }
+#results .mvp { margin-left: .5rem; padding: .1rem .35rem; font: 700 .55rem/1 var(--sans); letter-spacing: .18em; color: #1a1208; background: var(--gold); }
+#results #rs-foot { margin-top: .8rem; text-align: center; }
+#scoreboard.on { opacity: 1; visibility: visible; transform: translate(-50%, -50%); transition: opacity .2s, transform .3s var(--ease); }
+.sb-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: .9rem; }
+#sb-sub { font: italic .9rem/1 var(--serif); color: var(--mute); }
+.sb-table { width: 100%; border-collapse: collapse; font: .85rem/1.2 var(--sans); }
+.sb-table th { text-align: left; font: 600 .56rem/1 var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--dim); padding: 0 .5rem .5rem; border-bottom: 1px solid var(--hair); }
+.sb-table td { padding: .5rem; border-bottom: 1px solid rgba(217, 181, 108, .1); color: var(--ivory); }
+.sb-table td.n, .sb-table th.n { text-align: right; }
+.sb-table tr.me td { background: rgba(217, 181, 108, .08); }
+.sb-table tr.ko td { color: var(--dim); }
+.sb-table .dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .5rem; background: var(--c); box-shadow: 0 0 6px var(--c); vertical-align: middle; }
+
+/* pause menu */
+#menu { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(6, 4, 8, .55); opacity: 0; visibility: hidden; pointer-events: auto;
+  backdrop-filter: blur(6px) saturate(.8); -webkit-backdrop-filter: blur(6px) saturate(.8); transition: opacity .25s, visibility 0s .25s; }
+#menu.on { opacity: 1; visibility: visible; transition: opacity .25s; }
+.menu-in { width: min(46rem, 92vw); display: grid; grid-template-columns: 15rem 1fr; gap: 1.6rem; padding: 1.6rem 1.8rem; box-sizing: border-box; }
+.menu-side { display: flex; flex-direction: column; gap: .8rem; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 2px; }
+.menu-side .btn { justify-content: flex-start; }
+#menu-resume { padding: .8rem 1rem; font-size: .8rem; color: #fff3d6; background: linear-gradient(180deg, #5a161b, #2e090c); border-color: var(--gold); }
+.range { width: 100%; accent-color: var(--gold); pointer-events: auto; }
+.toggle { display: flex; align-items: center; justify-content: space-between; gap: .6rem; cursor: pointer; font: .82rem/1.2 var(--sans); color: var(--ivory); }
+.toggle input { appearance: none; -webkit-appearance: none; width: 2.3rem; height: 1.2rem; border-radius: 1rem; background: rgba(255, 255, 255, .15); border: 1px solid var(--hair); position: relative; cursor: pointer; transition: background .2s; margin: 0; }
+.toggle input::after { content: ""; position: absolute; top: 1px; left: 1px; width: calc(1.2rem - 4px); height: calc(1.2rem - 4px); border-radius: 50%; background: var(--ivory); transition: transform .2s var(--ease); }
+.toggle input:checked { background: var(--gold-lo); }
+.toggle input:checked::after { transform: translateX(1.1rem); background: var(--gold-hi); }
+#menu-quality { background: rgba(255, 255, 255, .08); border: 1px solid var(--hair); border-radius: .3rem; padding: .2rem .4rem; cursor: pointer; }
+#menu-quality option { background: #1a1214; }
+.menu-main { min-height: 0; overflow: auto; }
+.menu-in { max-height: 92vh; }
+.vol-row { display: flex; justify-content: space-between; align-items: baseline; }
+#menu-vol-val { font: 600 .72rem/1 var(--sans); color: var(--mute); }
+
+/* move list (M): the game keeps running behind it */
+#moves { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -48%); width: min(64rem, 94vw); max-height: 88vh; box-sizing: border-box; padding: 1rem 1.3rem 1.1rem;
+  display: flex; flex-direction: column; gap: .7rem; opacity: 0; visibility: hidden; transition: opacity .2s, transform .3s var(--ease), visibility 0s .2s; }
+#moves { background: linear-gradient(180deg, rgba(22, 17, 24, .97), rgba(10, 8, 12, .97)); }
+#padtest { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -48%); width: min(52rem, 94vw); max-height: 88vh; overflow: auto; box-sizing: border-box; padding: 1rem 1.3rem 1.1rem; z-index: 30; pointer-events: auto;
+  opacity: 0; visibility: hidden; background: linear-gradient(180deg, rgba(22, 17, 24, .97), rgba(10, 8, 12, .97)); }
+#padtest.on { opacity: 1; visibility: visible; transform: translate(-50%, -50%); transition: opacity .2s, transform .3s var(--ease); }
+#pt-status { font: italic .85rem/1.3 var(--serif); color: var(--gold-hi); flex: 1; }
+#pt-btns { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.2rem, 1fr)); gap: .4rem; margin: .8rem 0; }
+.ptb { position: relative; padding: .4rem .55rem; border: 1px solid var(--hair-soft); font: 500 .7rem/1.25 var(--sans); color: var(--mute); background: rgba(255, 255, 255, .03); overflow: hidden; }
+.ptb b { display: block; color: var(--ivory); font-weight: 600; letter-spacing: .06em; }
+.ptb i { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; transform-origin: 0 50%; transform: scaleX(var(--v, 0)); background: var(--gold-hi); }
+.ptb.on { border-color: var(--gold-hi); color: #fff3d6; background: rgba(200, 150, 40, .28); box-shadow: 0 0 10px rgba(243, 220, 162, .35); }
+#padtest .padhint { margin-top: .9rem; }
+#pt-axes { min-height: 1.2rem; align-items: center; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .4rem; font: 500 .7rem/1 var(--sans); color: var(--mute); }
+.pta { display: flex; align-items: center; gap: .5rem; min-height: 1.1rem; } .pta b { width: 2.4rem; text-align: right; font-weight: 500; } .pta span { width: 5.2rem; } .pta div { flex: 1; height: .5rem; position: relative; border: 1px solid var(--hair-soft); }
+.pta div i { position: absolute; top: -1px; bottom: -1px; left: 50%; width: 3px; margin-left: -1px; background: var(--gold-hi); transform: translateX(calc(var(--x, 0) * 4.6rem)); }
+#moves.on { opacity: 1; visibility: visible; transform: translate(-50%, -50%); transition: opacity .2s, transform .3s var(--ease); }
+.mv-head { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+#mv-title { margin: 0; font: 400 1.25rem/1 var(--serif); letter-spacing: .12em; color: color-mix(in srgb, var(--el) 62%, #fff); }
+#mv-sub { font: italic .82rem/1.2 var(--serif); color: var(--mute); flex: 1; min-width: 8rem; }
+#mv-tabs { flex: none; }
+#mv-tabs button { padding: .35rem .6rem; }
+#mv-close { flex: none; }
+.mv-cols { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem 1.4rem; min-height: 0; overflow: auto; }
+.mv-col { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.mv-col .eyebrow { padding-bottom: .35rem; border-bottom: 1px solid var(--hair-soft); }
+.mv-row { display: grid; grid-template-columns: 4.6rem 1fr auto; gap: .2rem .6rem; align-items: start; padding: .3rem 0; border-bottom: 1px solid rgba(217, 181, 108, .08); }
+.mv-k { display: flex; flex-wrap: wrap; gap: .15rem; padding-top: .05rem; }
+.mv-k kbd, .mv-k .gp { display: inline-flex !important; font-size: .56rem; }
+.mv-k .or { font: .56rem/1.35 var(--sans); color: var(--dim); }
+.mv-t b { display: block; font: 600 .76rem/1.15 var(--sans); color: var(--ivory); }
+.mv-t span { display: block; margin-top: .1rem; font: .68rem/1.3 var(--sans); color: var(--mute); white-space: normal; }
+.mv-n { font: 600 .6rem/1.3 var(--sans); color: var(--dim); text-align: right; white-space: nowrap; }
+.mv-n em { font-style: normal; color: #cfe3ff; }
+.mv-row.new b::after { content: "new"; margin-left: .4rem; padding: .05rem .25rem; font: 600 .48rem/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: #0c0a10; background: var(--el); border-radius: 2px; vertical-align: .1rem; }
+@media (max-width: 760px), (max-height: 520px) { .mv-cols { grid-template-columns: 1fr; } }
+/* ============ round 4 ============ */
+.seg button:disabled { cursor: default; opacity: .6; }
+.seg button:disabled.sel { opacity: 1; }
+#voicechip { position: fixed; left: 1rem; top: 12.5rem; z-index: 4; padding: .3rem .6rem; font: 600 .6rem/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--gold-hi); background: rgba(10, 8, 12, .72); border: 1px solid var(--hair); pointer-events: none; }
+#voicechip.hide { display: none; }
+#voicechip.talk { color: #0c0a10; background: var(--gold-hi); border-color: var(--gold-hi); }
+.frow.talk .dot { box-shadow: 0 0 0 2px rgba(255, 255, 255, .55), 0 0 10px var(--c, #888); }
+.frow.talk .nm::after { content: " \266A"; color: var(--gold-hi); }
+/* wrath bar under focus: pulses with its key at 100, bright and draining while raging */
+.bar.wr { height: .42rem; border-color: var(--hair-soft); }
+#wr-fill { background: linear-gradient(90deg, color-mix(in srgb, var(--el) 65%, #000), var(--el) 55%, color-mix(in srgb, var(--el) 45%, #fff)); transition: transform .12s linear; }
+.bar.wr.full { border-color: var(--gold-hi); animation: wrpulse .9s ease-in-out infinite; }
+.bar.wr.full #wr-fill { filter: brightness(1.25); }
+.bar.wr.raging { border-color: #fff; box-shadow: 0 0 8px var(--el); }
+.bar.wr.raging #wr-fill { background: linear-gradient(90deg, color-mix(in srgb, var(--el) 60%, #fff), #fff); box-shadow: 0 0 8px var(--el); }
+@keyframes wrpulse { 50% { box-shadow: 0 0 12px var(--gold-hi), 0 0 3px #fff; } }
+#wr-num { width: 2.6rem; text-align: right; font: 600 .66rem/1 var(--sans); color: color-mix(in srgb, var(--el) 55%, #fff); text-shadow: var(--shadow); }
+#wr-num:empty { display: none; }
+#wr-key { display: none; align-items: center; gap: .25rem; font: 700 .58rem/1 var(--sans); letter-spacing: .16em; text-transform: uppercase; color: #fff; text-shadow: 0 0 8px var(--el), var(--shadow); white-space: nowrap; }
+#wr-key.on { display: inline-flex; }
+#wr-key kbd, #wr-key .gp { font-size: .6rem; border-color: var(--el); }
+#wrath-glow { position: absolute; inset: 0; opacity: 0; transition: opacity .7s; pointer-events: none;
+  box-shadow: inset 0 0 4vmin 1vmin color-mix(in srgb, var(--el) 85%, transparent), inset 0 0 20vmin 2vmin color-mix(in srgb, var(--el) 40%, transparent); }
+#wrath-glow.on { opacity: 1; }
+/* combo counter, right of the crosshair */
+#combo { position: absolute; left: calc(50% + 6rem); top: 34%; max-width: calc(50% - 7rem); opacity: 0; transition: opacity .5s; text-shadow: var(--shadow); --bump: 1; }
+#combo.on { opacity: 1; transition: opacity .08s; }
+.cb-row { display: flex; align-items: baseline; gap: .35rem; transform: scale(var(--bump)); transform-origin: 0 100%; }
+#cb-n { font: 700 2.5rem/1 var(--sans); color: #fff; text-shadow: 0 0 14px var(--el), 0 2px 0 rgba(0, 0, 0, .6), var(--shadow); }
+.cb-row span { font: 700 .78rem/1 var(--sans); letter-spacing: .26em; text-transform: uppercase; color: var(--gold-hi); }
+#cb-dmg { margin-top: .15rem; font: 600 .72rem/1.2 var(--sans); color: var(--ivory); }
+#cb-name { margin-top: .35rem; font: italic 400 1.2rem/1.1 var(--serif); letter-spacing: .05em; color: color-mix(in srgb, var(--el) 50%, #fff); opacity: 0; transform: translateX(-.4rem); transition: opacity .3s, transform .3s var(--ease); }
+#cb-name.on { opacity: 1; transform: none; }
+#combo.solo .cb-row, #combo.solo #cb-dmg { visibility: hidden; }
+/* finisher prompts over finishable foes */
+#fins { position: absolute; inset: 0; overflow: hidden; }
+.finm { position: absolute; left: 0; top: 0; display: none; flex-direction: column; align-items: center; gap: .3rem; will-change: transform; opacity: .75; }
+.finm.on { display: flex; }
+.finm.near { opacity: 1; }
+.fm-t { display: inline-flex; align-items: center; gap: .3rem; padding: .22rem .5rem; font: 700 .66rem/1 var(--sans); letter-spacing: .22em; color: #ffe6d8; background: rgba(60, 8, 10, .78); border: 1px solid rgba(255, 120, 90, .7); border-radius: 2px; text-shadow: var(--shadow); }
+.fm-t kbd, .fm-t .gp { font-size: .6rem; }
+.finm.near .fm-t { background: rgba(150, 20, 20, .92); border-color: #ffc09a; color: #fff; box-shadow: 0 0 14px rgba(255, 70, 40, .6); }
+.fm-ring { width: .8rem; height: .8rem; order: 2; transform: rotate(45deg); border: 2px solid #ff6a4a; box-shadow: 0 0 10px #ff3a2a; animation: fmpulse .8s ease-in-out infinite; }
+@keyframes fmpulse { 50% { transform: rotate(45deg) scale(1.3); box-shadow: 0 0 16px #ff3a2a; } }
+/* emote wheel (hold T) */
+#ewheel { position: absolute; left: 50%; top: 50%; width: 18rem; height: 18rem; border-radius: 50%; transform: translate(-50%, -50%) scale(.92); opacity: 0; visibility: hidden;
+  transition: opacity .15s, transform .2s var(--ease), visibility 0s .15s; background: radial-gradient(circle, rgba(10, 8, 12, .2) 0 25%, rgba(10, 8, 12, .74) 26% 66%, transparent 67%); }
+#ewheel.on { opacity: 1; visibility: visible; transform: translate(-50%, -50%); transition: opacity .15s, transform .2s var(--ease); }
+.ew-c { position: absolute; left: 50%; top: 50%; width: 7.5rem; transform: translate(-50%, -50%); text-align: center; }
+#ew-hint { margin-top: .35rem; font: italic .8rem/1.2 var(--serif); color: var(--ivory); text-shadow: var(--shadow); }
+.ew-o { position: absolute; left: 50%; top: 50%; width: 6.6rem; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: .25rem; padding: .4rem .2rem; text-align: center;
+  border: 1px solid transparent; border-radius: 3px; transition: background .12s, border-color .12s, box-shadow .12s; }
+.ew-0 { top: 17%; } .ew-1 { left: 81%; } .ew-2 { top: 83%; } .ew-3 { left: 19%; }
+.ew-o b { font: 400 .95rem/1.1 var(--serif); color: var(--ivory); text-shadow: var(--shadow); }
+.ew-o kbd { font-size: .6rem; }
+.ew-o.sel { background: color-mix(in srgb, var(--el) 30%, rgba(10, 8, 12, .85)); border-color: var(--el); box-shadow: 0 0 16px color-mix(in srgb, var(--el) 55%, transparent); }
+.ew-o.sel b { color: #fff; }
+/* cinematics: letterbox bars, the HUD fades out under them; a full-screen clip above everything */
+#cine { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+#cine i { position: absolute; left: 0; right: 0; height: 11vh; background: #000; transition: transform .6s var(--ease); }
+#cine .cb-t { top: 0; transform: translateY(-100%); }
+#cine .cb-b { bottom: 0; transform: translateY(100%); }
+#cine.on i { transform: none; }
+#ui.cine #hud, #ui.cine #card, #ui.cine #toast { opacity: 0; transition: opacity .4s; }
+#cutin { position: fixed; left: -2vw; right: -2vw; top: 8vh; height: 46vh; z-index: 7; pointer-events: none; overflow: hidden; opacity: 0; transform: skewY(-3.5deg) scaleY(.15); transition: opacity .16s linear, transform .24s var(--ease); border-top: 2px solid var(--gold-hi); border-bottom: 2px solid var(--gold-hi); box-shadow: 0 0 60px rgba(0, 0, 0, .75); background: #000; }
+#cutin.on { opacity: 1; transform: skewY(-3.5deg) scaleY(1); }
+/* phone width: the fighter list (up to six bars) runs down the left edge, so the band starts under it */
+@media (max-width: 760px) { #cutin { top: max(13vh, 16rem); height: 24vh; } }
+#ci-video { width: 100%; height: 100%; object-fit: cover; object-position: 50% 36%; transform: skewY(3.5deg) scale(1.03); display: block; }      /* tall enough, and high enough in the frame, that the eyes of each clip's closing close-up stay inside the band */
+#cutscene { position: fixed; inset: 0; z-index: 60; display: none; background: #000; pointer-events: auto; }
+#cutscene.on { display: block; }
+#cs-video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+.cs-skip { position: absolute; right: 1.2rem; bottom: 1rem; font: italic .8rem/1 var(--serif); color: var(--mute); text-shadow: var(--shadow); }
+/* move list: the combo key strings are long */
+.mv-row.wide { grid-template-columns: 7.4rem 1fr auto; }
+#mv-combos, #mv-wrath { margin-top: .7rem; }
+/* phone width: the dock is scaled to fit, the match bar moves right under the corner so it does not sit on the fighter list */
+@media (max-width: 760px) { #dock { transform: translateX(-50%) scale(.6); transform-origin: 50% 100%; } #mbar { left: auto; right: .6rem; transform: none; align-items: flex-end; max-width: 55vw; }
+  #m-wait { font-size: .72rem; text-align: right; } #feed { top: 8.5rem; } .sgroup { min-width: 3rem; } }
+@media (max-width: 760px) { #combo { left: auto; right: 1rem; top: 26%; max-width: 45%; } #ewheel { width: 15rem; height: 15rem; } .ew-o { width: 5.4rem; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .slot.ult.ready, .bar.hp.low #hp-fill, .bar.wr.full, .fm-ring { animation: none; }
+}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="ui">
+  <div id="voicechip" class="hide" aria-live="polite"></div>
+  <div id="cutin"><video id="ci-video" muted playsinline preload="auto"></video></div>
+  <div id="cutscene"><video id="cs-video" playsinline preload="auto"></video><div class="cs-skip">Any key or button skips</div></div>
+  <div id="arena-load" role="status" aria-live="polite"><div class="al-mark"></div><div id="al-name">Loading the court&hellip;</div><div id="al-sub">The realm opens; you will rejoin by yourself.</div></div>
+  <!-- ======================= FRONT: title, fighter select, friends, options, controls ======================= -->
+  <section id="lobby" class="off" data-scr="title" aria-label="Fourfold">
+    <div class="lb-fx lb-grade" aria-hidden="true"></div>
+    <div class="lb-fx lb-side" aria-hidden="true"></div>
+    <div class="lb-fx lb-sides" aria-hidden="true"></div>
+    <div class="lb-fx lb-scrim" aria-hidden="true"></div>
+    <div class="lb-fx lb-frame" aria-hidden="true"></div>
+    <div class="lb-grain" aria-hidden="true"></div>
+
+    <div class="scr" id="scr-title">
+      <header class="brand">
+        <h1 class="title">Fourfold</h1>
+        <p class="tagline">Six devas of the elements, in the realms of the Puranas.</p>
+      </header>
+      <nav class="mlist" id="title-menu" aria-label="Main menu">
+        <button class="mi" type="button" data-go="friends">Play</button>
+        <button class="mi" type="button" data-go="fighter">Quick Play</button>
+        <button class="mi" type="button" data-go="options">Options</button>
+        <button class="mi" type="button" data-go="controls">Controls</button>
+      </nav>
+      <p class="seats"><span class="realm">Realm<b id="lobby-arena">&ndash;</b></span></p>
+    </div>
+
+    <div class="scr" id="scr-fighter" role="group" aria-label="Choose your deva">
+      <div class="fs-left">
+        <h2 class="scr-h">Choose your deva</h2>
+        <div class="devas" id="lobby-cards" role="group" aria-label="Devas">
+          <button class="elcard" type="button" data-el="fire" style="--c:#ff6a1c"><span class="nm">Agni</span><span class="tg">Fire</span></button>
+          <button class="elcard" type="button" data-el="water" style="--c:#2a9df4"><span class="nm">Varuna</span><span class="tg">Water</span></button>
+          <button class="elcard" type="button" data-el="earth" style="--c:#c9a15a"><span class="nm">Bhumi Devi</span><span class="tg">Earth</span></button>
+          <button class="elcard" type="button" data-el="wind" style="--c:#b8f2d8"><span class="nm">Vayu</span><span class="tg">Wind</span></button>
+          <button class="elcard" type="button" data-el="storm" style="--c:#ffd84a"><span class="nm">Indra</span><span class="tg">Storm</span></button>
+          <button class="elcard" type="button" data-el="shade" style="--c:#7a3cff"><span class="nm">Yama</span><span class="tg">Shade</span></button>
+        </div>
+        <div class="custom" role="group" aria-label="Customize">
+          <h3 class="scr-sub">Customize</h3>
+          <div class="cz-row"><label class="cz-l" for="lobby-name">Name</label><input id="lobby-name" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Wanderer"></div>
+          <div class="cz-row"><span class="cz-l">Robe</span>
+            <div class="swatches" id="lobby-swatches" role="group" aria-label="Robe colour">
+              <button class="sw" type="button" data-c="#b3262e" style="background:#b3262e" aria-label="Crimson"></button>
+              <button class="sw" type="button" data-c="#e9dfc8" style="background:#e9dfc8" aria-label="Ivory"></button>
+              <button class="sw" type="button" data-c="#24212b" style="background:#24212b" aria-label="Ink"></button>
+              <button class="sw" type="button" data-c="#2f8f6b" style="background:#2f8f6b" aria-label="Jade"></button>
+              <button class="sw" type="button" data-c="#2e3f8f" style="background:#2e3f8f" aria-label="Indigo"></button>
+              <button class="sw" type="button" data-c="#e0a020" style="background:#e0a020" aria-label="Saffron"></button>
+              <button class="sw" type="button" data-c="#6e2d5c" style="background:#6e2d5c" aria-label="Plum"></button>
+              <button class="sw" type="button" data-c="#5b6770" style="background:#5b6770" aria-label="Slate"></button>
+              <label class="sw sw-custom" aria-label="Custom colour"><input id="lobby-color" type="color" value="#b3262e" aria-label="Custom colour"></label>
+            </div>
+          </div>
+          <div class="cz-row"><span class="cz-l">Emblem</span>
+            <div class="emblem">
+              <div class="emblem-frame" id="lobby-emblem-frame">
+                <svg class="ph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14v14l-7 4-7-4z"/><path d="M12 7v7M8.5 10.5 12 7l3.5 3.5"/></svg>
+                <canvas id="lobby-emblem-preview" width="256" height="256"></canvas>
+              </div>
+              <button class="lk" type="button" id="lobby-emblem-up" aria-label="Upload an emblem image">Upload</button>
+              <input id="lobby-emblem" type="file" accept="image/*" tabindex="-1" aria-hidden="true">
+              <button class="lk hide" id="lobby-emblem-clear" type="button" aria-label="Remove the emblem">Remove</button>
+            </div>
+          </div>
+          <div class="note" id="lobby-emblem-note">Any image. It flies on your banner.</div>
+        </div>
+      </div>
+      <div class="fs-right">
+        <div class="fs-info">
+          <div class="chosen" aria-live="polite"><div class="nm" id="lobby-chosen">Agni</div><div class="ep" id="lobby-epi"></div><div class="tg" id="lobby-chosen-tag"></div></div>
+          <div class="pw">
+            <div class="mvh"><span class="scr-sub" id="lobby-prev-t">Powers</span><button class="lk" type="button" id="lobby-moves">All moves <kbd>M</kbd><span class="gp">&#x25A1;</span></button></div>
+            <ul id="lobby-slots"><li data-slot="primary"><b>Strike</b><span>&ndash;</span></li><li data-slot="heavy"><b>Heavy</b><span>&ndash;</span></li><li data-slot="shape"><b>Shape</b><span>&ndash;</span></li><li data-slot="move"><b>Move</b><span>&ndash;</span></li><li data-slot="special"><b>Special</b><span>&ndash;</span></li><li data-slot="ult"><b>Ultimate</b><span>&ndash;</span></li></ul>
+          </div>
+        </div>
+        <div class="fs-go">
+          <div id="lobby-msg" role="status" aria-live="polite"></div>
+          <button id="lobby-join" type="button">Enter the Court <span class="keys"><kbd>Enter</kbd><span class="gp">&#x2715;</span></span></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="scr" id="scr-friends" role="group" aria-label="Match setup">
+      <h2 class="scr-h">Match Setup</h2>
+      <div class="fr-col">
+        <section class="grp" id="lobby-type" aria-label="Game type">
+          <div class="mvh"><h3 class="scr-sub">Game type</h3><span class="note" id="lr-type-note"></span></div>
+          <div class="seg" id="lr-type" role="group" aria-label="Game type"></div>
+          <div class="note" id="lr-type-blurb"></div>
+        </section>
+        <section class="grp" aria-label="Realm">
+          <div class="mvh"><h3 class="scr-sub">Realm</h3><span class="note" id="lobby-realm-note"></span></div>
+          <div class="lrealms" id="lobby-realms" role="group" aria-label="Realm"></div>
+        </section>
+        <section class="grp" id="lobby-room" aria-label="Room">
+          <div class="mvh"><h3 class="scr-sub">Room</h3><span class="note" id="lr-seats"></span></div>
+          <div class="lr-row"><span class="lr-l">Fighters</span><div class="seg" id="lr-size" role="group" aria-label="Fighters in the court"><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button><button type="button" data-v="5">5</button><button type="button" data-v="6">6</button></div></div>
+          <div class="lr-row"><span class="lr-l">Empty seats</span><div class="seg" id="lr-fill" role="group" aria-label="Empty seats"><button type="button" data-v="ai">AI fills them</button><button type="button" data-v="open">Keep open</button></div></div>
+          <div class="lr-row"><span class="lr-l">AI level</span><div class="seg" id="lr-skill" role="group" aria-label="AI level"><button type="button" data-v="0">Easy</button><button type="button" data-v="1">Normal</button><button type="button" data-v="2">Hard</button><button type="button" data-v="3">Master</button></div></div>
+          <div class="lr-row" id="lr-lives-row"><span class="lr-l">Lives</span><div class="seg" id="lr-lives" role="group" aria-label="Lives each"><button type="button" data-v="def">Default</button><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button><button type="button" data-v="5">5</button></div></div>
+          <div class="lr-row" id="lr-kills-row"><span class="lr-l">Kills to win</span><div class="seg" id="lr-kills" role="group" aria-label="Kills to win"><button type="button" data-v="def">Default</button><button type="button" data-v="5">5</button><button type="button" data-v="10">10</button><button type="button" data-v="15">15</button><button type="button" data-v="20">20</button><button type="button" data-v="30">30</button></div></div>
+          <div class="lr-row" id="lr-min-row"><span class="lr-l">Time limit</span><div class="seg" id="lr-min" role="group" aria-label="Time limit in minutes"><button type="button" data-v="2">2 min</button><button type="button" data-v="3">3</button><button type="button" data-v="5">5</button><button type="button" data-v="8">8</button><button type="button" data-v="10">10</button></div></div>
+          <div class="lr-row"><span class="lr-l">Health regen</span><div class="seg" id="lr-regen" role="group" aria-label="Health regeneration"><button type="button" data-v="on">On</button><button type="button" data-v="off">Off</button></div></div>
+          <div class="lr-row"><span class="lr-l">Health lotus</span><div class="seg" id="lr-lotus" role="group" aria-label="Health lotus pickups"><button type="button" data-v="on">On</button><button type="button" data-v="off">Off</button></div></div>
+          <div class="note" id="lr-note"></div>
+          <div class="lr-row" id="lr-voice-row"><span class="lr-l">Voice chat</span><div class="seg" id="lr-voice" role="group" aria-label="Voice chat"><button type="button" data-v="off">Off</button><button type="button" data-v="listen">Listen</button><button type="button" data-v="ptt">Push to talk</button><button type="button" data-v="open">Open mic</button></div></div>
+          <div class="note" id="lr-voice-note"></div>
+        </section>
+      </div>
+      <div class="fr-col">
+        <section class="grp" aria-label="Invite">
+          <div class="mvh"><h3 class="scr-sub">Invite</h3><span class="note" id="lr-room"></span></div>
+          <div class="inv main"><code id="lr-link" aria-label="Invite link"></code><button type="button" id="lr-copy" aria-label="Copy the invite link">Copy</button></div>
+          <div class="note" id="lr-room-note"></div>
+          <span class="lr-l">On your network</span>
+          <div id="lr-invite"></div>
+          <div class="lr-priv">
+            <button class="lk" type="button" id="lr-new">Create private room</button>
+            <div class="lr-code"><input id="lr-code" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Room code" aria-label="Room code"><button class="lk" type="button" id="lr-go">Join with code</button></div>
+          </div>
+        </section>
+        <button class="go" type="button" id="fr-next">Choose your deva <span class="keys"><kbd>Enter</kbd><span class="gp">&#x2715;</span></span></button>
+      </div>
+    </div>
+
+    <div class="scr" id="scr-options" role="group" aria-label="Options">
+      <h2 class="scr-h">Options</h2>
+      <div id="opt-box"></div>
+    </div>
+
+    <div class="scr" id="scr-controls" role="group" aria-label="Controls">
+      <div class="mvh"><h2 class="scr-h">Controls</h2><button class="lk" type="button" id="ctl-moves">Move list <kbd>M</kbd><span class="gp">&#x2715;</span></button></div>
+      <div class="ctl-box" id="lobby-controls"></div>
+    </div>
+
+    <footer class="lhint" aria-hidden="true">
+      <span><kbd>&uarr;</kbd><kbd>&darr;</kbd><span class="gp">D-pad</span> choose</span>
+      <span><kbd>Enter</kbd><span class="gp">&#x2715;</span> select</span>
+      <span class="lh-back"><kbd>Esc</kbd><span class="gp">&#x25CB;</span> back</span>
+      <span class="lh-moves"><kbd>M</kbd><span class="gp">&#x25A1;</span> all moves</span>
+    </footer>
+  </section>
+
+  <!-- ======================= IN-GAME HUD ======================= -->
+  <section id="hud" class="off">
+    <div class="shade-top"></div>
+    <div class="shade-bot"></div>
+    <div id="vignette"></div>
+    <div id="blind"></div>
+    <div id="frost"><div class="lbl2">FROZEN</div></div>
+    <div id="wrath-glow"></div>
+
+    <div id="flist"></div>
+    <div id="feed"></div>
+
+    <div id="mbar">
+      <div id="m-mode"></div>
+      <div class="mrow">
+        <div id="m-scores-l" class="mrow"></div>
+        <div class="mcenter"><div id="m-timer"></div><div id="m-phase"></div><div id="m-round"></div></div>
+        <div id="m-scores-r" class="mrow"></div>
+      </div>
+      <div id="m-lives"></div>
+      <div id="m-wait" class="hide">Warm-up · waiting for the host to begin</div>
+      <div id="m-practice" class="hide">Practice: ultimate and wrath refill until the match starts</div>
+    </div>
+
+    <svg id="hurt" viewBox="-100 -100 200 200" aria-hidden="true">
+      <path d="M-34 -84 A91 91 0 0 1 34 -84"/><path d="M-34 -84 A91 91 0 0 1 34 -84"/><path d="M-34 -84 A91 91 0 0 1 34 -84"/><path d="M-34 -84 A91 91 0 0 1 34 -84"/>
+    </svg>
+
+    <svg id="xhair" viewBox="0 0 64 64" aria-hidden="true">
+      <g id="xh-charge">
+        <circle id="xh-track" cx="32" cy="32" r="22" pathLength="100" stroke-dasharray="83.333 100" transform="rotate(120 32 32)"/>
+        <circle id="xh-track2" cx="32" cy="32" r="22" pathLength="100" stroke-dasharray="83.333 100" transform="rotate(120 32 32)"/>
+        <circle id="xh-ring" cx="32" cy="32" r="22" pathLength="100" stroke-dasharray="0 100" transform="rotate(120 32 32)"/>
+        <g id="xh-ticks"><line x1="51" y1="32" x2="56" y2="32"/><line x1="51" y1="32" x2="56" y2="32"/><line x1="51" y1="32" x2="56" y2="32"/></g>
+      </g>
+      <g class="halo"><path d="M32 22v5M32 37v5M22 32h5M37 32h5"/></g>
+      <g class="core"><path d="M32 22v5M32 37v5M22 32h5M37 32h5"/></g>
+      <circle class="dot" cx="32" cy="32" r="1.4"/>
+      <g id="xh-hit"><line x1="25" y1="25" x2="28.5" y2="28.5"/><line x1="39" y1="25" x2="35.5" y2="28.5"/><line x1="25" y1="39" x2="28.5" y2="35.5"/><line x1="39" y1="39" x2="35.5" y2="35.5"/></g>
+      <g id="xh-kill"><line x1="22" y1="22" x2="28" y2="28"/><line x1="42" y1="22" x2="36" y2="28"/><line x1="22" y1="42" x2="28" y2="36"/><line x1="42" y1="42" x2="36" y2="36"/></g>
+    </svg>
+
+    <div id="pops"></div>
+    <div id="fins"></div>
+    <div id="combo"><div class="cb-row"><b id="cb-n">0</b><span>hits</span></div><div id="cb-dmg"></div><div id="cb-name"></div></div>
+    <div id="ewheel"><div class="ew-c"><span class="eyebrow">Emote</span><div id="ew-hint"></div></div></div>
+
+    <div id="dock">
+      <div class="vitals">
+        <div class="vrow">
+          <div id="status">
+            <span class="st" id="st-burn" style="--c:#ff6a1c"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1c1 3 4.5 4.6 4.5 9a4.5 4.5 0 0 1-9 0c0-2.2 1-3.6 2.2-4.6.1 1.8.8 2.9 1.8 3.4C6.9 6.2 7.4 3.6 8 1z"/></svg><span class="v"></span></span>
+            <span class="st" id="st-wet" style="--c:#2a9df4"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5C6 5 3.5 7.6 3.5 10.6a4.5 4.5 0 0 0 9 0C12.5 7.6 10 5 8 1.5z"/></svg><span class="v"></span></span>
+            <span class="st" id="st-chill" style="--c:#9fe3ff"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.3 2.8 8 4.3l1.7-1.5M6.3 13.2 8 11.7l1.7 1.5"/></svg><span class="v"></span></span>
+            <span class="st" id="st-frozen" style="--c:#d6f6ff"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 1 14 4.5v7L8 15 2 11.5v-7z" fill="currentColor" fill-opacity=".25"/><path d="M8 1v7l6 3.5M8 8 2 11.5"/></svg><span class="v"></span></span>
+            <span class="st" id="st-stun" style="--c:#ffe27a"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5 9.5 6l4.5.2-3.6 2.8 1.3 4.5L8 10.9l-3.7 2.6 1.3-4.5L2 6.2 6.5 6z"/></svg><span class="v"></span></span>
+            <span class="st" id="st-mark" style="--c:#ff4a64" title="Marked: takes 20% more damage"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="4.8"/><path d="M8 1v3M8 12v3M1 8h3M12 8h3"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/></svg><span class="v"></span></span>
+            <span class="st" id="st-root" style="--c:#a07bff" title="Bound: cannot move"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><circle cx="8" cy="9.5" r="4.3"/><path d="M6.2 1.8h3.6v3H6.2z" fill="currentColor" fill-opacity=".4"/><path d="M8 4.8v.4"/></svg><span class="v"></span></span>
+            <span class="st" id="st-mantle" style="--c:#ffd84a" title="Storm Mantle"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"><path d="M4.4 11.5a3 3 0 0 1 .3-6 4 4 0 0 1 7.6 1.3 2.6 2.6 0 0 1-.3 4.7z" fill="currentColor" fill-opacity=".25"/><path d="M8.7 6.5 7 9.5h2.2l-1 3"/></svg><span class="v"></span></span>
+            <span class="st" id="st-mirror" style="--c:#dfe8ff" title="Karma Mirror: damage taken is returned"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"><path d="M8 1.5 13.5 8 8 14.5 2.5 8z" fill="currentColor" fill-opacity=".22"/><path d="M8 4.5v7M5.5 8h5" stroke-opacity=".7"/></svg><span class="v"></span></span>
+            <span class="st" id="st-armor" style="--c:#c9a15a" title="Stone Skin"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 1.5 13 3.5v4c0 3.2-2 5.6-5 7-3-1.4-5-3.8-5-7v-4z" fill="currentColor" fill-opacity=".25"/></svg><span class="v"></span></span>
+            <span class="st" id="st-blaze" style="--c:#ff3b1c" title="Blaze Aura"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.5c1 3 4.5 4.6 4.5 8.5a4.5 4.5 0 0 1-9 0c0-2 1-3.4 2.2-4.4" /><path d="M8 8.5c1 1.2 1.8 1.9 1.8 3a1.8 1.8 0 0 1-3.6 0c0-1.1.8-1.8 1.8-3z" fill="currentColor" fill-opacity=".4"/></svg><span class="v"></span></span>
+            <span class="st" id="st-veil" style="--c:#b8f2d8" title="Zephyr Veil"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M1.5 6h8a2 2 0 1 0-2-2M1.5 10h10a2 2 0 1 1-2 2M1.5 8h5"/></svg><span class="v"></span></span>
+          </div>
+          <div class="elbadge" id="el-badge"></div>
+        </div>
+        <div class="vrow"><span class="lbl">HP</span><div class="bar hp" id="hp-bar"><i id="hp-ghost"></i><i id="hp-fill"></i></div><span id="hp-num">100</span></div>
+        <div class="vrow"><span class="lbl">FOC</span><div class="bar fo"><i id="fo-fill"></i></div><span id="fo-num">100</span></div>
+        <div class="vrow hide" id="wr-row"><span class="lbl">WRATH</span><div class="bar wr" id="wr-bar"><i id="wr-fill"></i></div><span id="wr-num">0</span><span id="wr-key"><kbd>V</kbd><span class="gp">L3+R3</span><b>Wrath</b></span></div>
+      </div>
+      <div class="slots">
+        <div class="techs">
+          <div class="slot tech" id="sl-t1"><div class="cd"></div><div class="key"><kbd>1</kbd><span class="gp">&#x2191;</span></div><div class="tn">&#x2013;</div><div class="tc"></div><div class="cdt"></div></div>
+          <div class="slot tech" id="sl-t2"><div class="cd"></div><div class="key"><kbd>2</kbd><span class="gp">&#x2192;</span></div><div class="tn">&#x2013;</div><div class="tc"></div><div class="cdt"></div></div>
+          <div class="slot tech" id="sl-t3"><div class="cd"></div><div class="key"><kbd>3</kbd><span class="gp">&#x2193;</span></div><div class="tn">&#x2013;</div><div class="tc"></div><div class="cdt"></div></div>
+          <div class="slot tech" id="sl-t4"><div class="cd"></div><div class="key"><kbd>4</kbd><span class="gp">&#x2190;</span></div><div class="tn">&#x2013;</div><div class="tc"></div><div class="cdt"></div></div>
+        </div>
+        <div class="slot" id="sl-primary"><div class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M8 24 18 8M13 26 23 10M18 27 26 14"/></svg></div><div class="cd"></div><div class="cdt"></div>
+          <div class="key"><kbd title="Left mouse"><svg viewBox="0 0 10 14" fill="none" stroke="currentColor" stroke-width="1"><rect x=".5" y=".5" width="9" height="13" rx="4.5"/><path d="M5 .5v5.5H.5" /><path d="M1 1.5 4.5 1v4.5H1z" fill="currentColor" stroke="none"/></svg></kbd><span class="gp">R2</span></div></div>
+        <div class="slot" id="sl-heavy"><div class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="16" cy="16" r="6.5" fill="currentColor" fill-opacity=".3"/><path d="M16 3v3.5M16 25.5V29M3 16h3.5M25.5 16H29M6.8 6.8l2.4 2.4M22.8 22.8l2.4 2.4M6.8 25.2l2.4-2.4M22.8 9.2l2.4-2.4"/></svg></div><div class="cd"></div><div class="cdt"></div>
+          <div class="key"><kbd title="Right mouse"><svg viewBox="0 0 10 14" fill="none" stroke="currentColor" stroke-width="1"><rect x=".5" y=".5" width="9" height="13" rx="4.5"/><path d="M5 .5v5.5h4.5"/><path d="M9 1.5 5.5 1v4.5H9z" fill="currentColor" stroke="none"/></svg></kbd><span class="gp">L2</span></div></div>
+        <div class="slot" id="sl-shape"><div class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 27h24V9H4z" fill="currentColor" fill-opacity=".18"/><path d="M4 15h24M4 21h24M11 9v6M21 9v6M16 15v6M8 21v6M24 21v6"/></svg></div><div class="cd"></div><div class="cdt"></div>
+          <div class="key"><kbd>Q</kbd><span class="gp">L1</span></div></div>
+        <div class="slot" id="sl-move"><div class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8l8 8-8 8M16 8l8 8-8 8"/></svg></div><div class="cd"></div><div class="cdt"></div>
+          <div class="key"><kbd>E</kbd><span class="gp">R1</span></div></div>
+        <div class="slot" id="sl-special"><div class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="16" cy="16" r="8.5" stroke-dasharray="4 3"/><circle cx="16" cy="16" r="3" fill="currentColor"/><path d="M16 2v3M16 27v3M2 16h3M27 16h3"/></svg></div><div class="cd"></div><div class="cdt"></div>
+          <div class="key"><kbd>F</kbd><span class="gp">&#x25A1;</span></div></div>
+        <div class="slot ult" id="sl-ult"><div class="fill"></div><div class="ic"><svg viewBox="0 0 32 32" fill="currentColor"><path d="M16 2.5 18.6 13.4 29.5 16 18.6 18.6 16 29.5 13.4 18.6 2.5 16 13.4 13.4z"/><circle cx="16" cy="16" r="2.4" fill="#000" fill-opacity=".35"/></svg></div><div class="cd"></div><div class="cdt"></div><div class="pct" id="ult-pct">0%</div>
+          <div class="key"><kbd>R</kbd><span class="gp">&#x25B3;</span></div></div>
+        <div class="dashes" title="Dash"><div class="dash" id="dash0"></div><div class="dash" id="dash1"></div></div>
+        <div class="hints">
+          <div class="hint" id="hint-grab"><kbd>G</kbd><span class="gp">L3</span><span id="hint-grab-t">Grab</span></div>
+          <div class="hint" id="hint-fly"><kbd>Space</kbd><span class="gp">&#x2715;</span><span id="hint-fly-t">&#x2013;</span><i id="hint-fly-sub"></i></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="ko"><div class="ko-in"><div id="ko-title">KNOCKED OUT</div><div id="ko-sub"></div><div id="ko-count"></div></div></div>
+  </section>
+
+  <div id="cine" aria-hidden="true"><i class="cb-t"></i><i class="cb-b"></i></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="card"><div id="card-title"></div><div class="card-rule"><i></i></div><div id="card-sub"></div></div>
+
+  <!-- ======================= HOST PANEL ======================= -->
+  <aside id="host" class="panel" aria-label="Host settings">
+    <div class="hbody">
+      <h3>The Court Awaits</h3>
+      <div class="eyebrow">Realm</div>
+      <div class="arenas" id="host-arenas" role="group" aria-label="Realm"></div>
+      <div class="note" id="host-arena-note"></div>
+      <div class="hcols">
+        <div class="hcol">
+          <div class="eyebrow">Mode</div>
+          <div class="seg col" id="host-mode">
+            <button type="button" data-v="auto" class="sel">Auto · by fighter count</button>
+            <button type="button" data-v="duel">Duel</button>
+            <button type="button" data-v="ffa">Free-for-all</button>
+            <button type="button" data-v="teams">Teams · 2 v 2</button>
+            <button type="button" data-v="teams3">Teams · 3 v 3</button>
+            <button type="button" data-v="trial">Trial of the Masters</button>
+          </div>
+          <div id="hx-lives"><div class="eyebrow">Lives each</div><div class="seg" id="host-lives"><button type="button" data-v="def">Default</button><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button><button type="button" data-v="5">5</button></div></div>
+          <div id="hx-kills"><div class="eyebrow">Kills to win</div><div class="seg" id="host-kills"><button type="button" data-v="def">Default</button><button type="button" data-v="5">5</button><button type="button" data-v="10">10</button><button type="button" data-v="15">15</button><button type="button" data-v="20">20</button><button type="button" data-v="30">30</button></div></div>
+          <div id="hx-min"><div class="eyebrow">Time limit (minutes)</div><div class="seg" id="host-min"><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="5">5</button><button type="button" data-v="8">8</button><button type="button" data-v="10">10</button></div></div>
+          <label class="toggle">Health regeneration <input id="host-regen" type="checkbox" checked></label>
+          <label class="toggle">Health lotus pickups <input id="host-lotus" type="checkbox" checked></label>
+        </div>
+        <div class="hcol">
+          <div class="eyebrow">Fighters in the court</div>
+          <div class="seg" id="host-size"><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4" class="sel">4</button><button type="button" data-v="5">5</button><button type="button" data-v="6">6</button></div>
+          <div class="eyebrow">AI fighters</div>
+          <div class="seg" id="host-bots"><button type="button" data-v="0">None</button><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button><button type="button" data-v="5">5</button><button type="button" data-v="fill" class="sel">Fill empty seats</button></div>
+          <div class="note" id="host-seats"></div>
+          <div class="eyebrow">AI skill</div>
+          <div class="seg" id="host-skill"><button type="button" data-v="0">Easy</button><button type="button" data-v="1">Normal</button><button type="button" data-v="2" class="sel">Hard</button><button type="button" data-v="3">Master</button></div>
+          <label class="toggle">Finishers <input id="host-fin" type="checkbox" checked></label>
+        </div>
+        <div class="hcol hgo">
+          <button class="btn" id="host-start" type="button">Start match</button>
+          <div class="padhint">D-pad move &middot; <span class="gp">&#x2715;</span> choose &middot; <span class="gp">&#x25CB;</span> close</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ======================= SCOREBOARD ======================= -->
+  <div id="scoreboard" class="panel">
+    <div class="sb-head"><h2 id="sb-title">The Court</h2><div id="sb-sub"></div></div>
+    <table class="sb-table"><thead><tr><th>Fighter</th><th>Element</th><th>Side</th><th class="n">K</th><th class="n">D</th><th class="n">Pts</th><th class="n">Lives</th><th class="n">Health</th></tr></thead><tbody id="sb-rows"></tbody></table>
+  </div>
+
+  <!-- ======================= RESULTS (match over) ======================= -->
+  <div id="results" class="panel" aria-live="polite" aria-label="Match results">
+    <div class="sb-head"><h2 id="rs-head"></h2><div id="rs-sub"></div></div>
+    <table class="sb-table"><thead><tr><th>#</th><th>Fighter</th><th class="n">K</th><th class="n">D</th><th class="n">Pts</th></tr></thead><tbody id="rs-rows"></tbody></table>
+    <div class="note" id="rs-foot"></div>
+  </div>
+
+  <!-- ======================= PAUSE MENU ======================= -->
+  <div id="menu" aria-label="Paused">
+    <div class="menu-in panel">
+      <div class="menu-side" id="menu-side">
+        <h2>Paused</h2>
+        <button class="btn" id="menu-resume" type="button">Resume</button>
+        <hr class="rule">
+        <div class="settings" id="settings">
+          <div class="field">
+            <div class="vol-row"><label class="eyebrow" for="menu-volume">Volume</label><span id="menu-vol-val">80</span></div>
+            <input class="range" id="menu-volume" type="range" min="0" max="100" value="80">
+          </div>
+          <div class="field" id="mn-voice-box">
+            <div class="vol-row"><span class="eyebrow">Voice chat</span><span class="note" id="mn-voice-note"></span></div>
+            <div class="seg" id="mn-voice" role="group" aria-label="Voice chat"><button type="button" data-v="off">Off</button><button type="button" data-v="listen">Listen</button><button type="button" data-v="ptt">Push to talk (B)</button><button type="button" data-v="open">Open mic</button></div>
+            <div class="vol-row"><label class="eyebrow" for="mn-voice-vol">Friends' volume</label><span id="mn-voice-vol-val">100</span></div>
+            <input class="range" id="mn-voice-vol" type="range" min="0" max="100" value="100">
+          </div>
+          <label class="toggle">Graphics <select id="menu-quality" aria-label="Graphics quality"></select></label>
+          <div class="field">
+            <span class="eyebrow">Frame rate</span>
+            <div class="seg" id="set-fps" role="group" aria-label="Frame rate"><button type="button" data-v="60">Smooth (60)</button><button type="button" data-v="0">Unlimited</button></div>
+          </div>
+          <div class="field">
+            <div class="vol-row"><label class="eyebrow" for="set-bright">Brightness</label><span id="set-bright-val">0</span></div>
+            <input class="range" id="set-bright" type="range" min="-1" max="1" step="0.1" value="0">
+          </div>
+          <label class="toggle">High-quality effects <input id="menu-fx" type="checkbox" checked></label>
+        </div>
+        <button class="btn" id="menu-moves" type="button">Move list <kbd>M</kbd></button>
+        <button class="btn hide" id="menu-host" type="button">Match settings: realm, mode, AI <kbd>H</kbd></button>
+        <button class="btn" id="menu-padtest" type="button">Controller test</button>
+        <div class="note" id="menu-arena"></div>
+        <button class="btn" id="menu-invite" type="button">Copy invite link</button>
+        <div class="note" id="menu-room"></div>
+        <hr class="rule">
+        <button class="btn ghost" id="menu-leave" type="button">Leave the court</button>
+        <div class="padhint">D-pad move &middot; &#x25C0; &#x25B6; adjust &middot; <span class="gp">&#x2715;</span> choose &middot; <span class="gp">&#x25CB;</span> close</div>
+      </div>
+      <div class="menu-main field">
+        <div class="eyebrow">Controls</div>
+        <div id="menu-controls"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= MOVE LIST (M) ======================= -->
+  <div id="moves" class="panel" aria-label="Move list">
+    <div class="mv-head">
+      <h2 id="mv-title">Moves</h2><div id="mv-sub"></div>
+      <div class="seg" id="mv-tabs"><button type="button" data-el="fire">Agni</button><button type="button" data-el="water">Varuna</button><button type="button" data-el="earth">Bhumi</button><button type="button" data-el="wind">Vayu</button><button type="button" data-el="storm">Indra</button><button type="button" data-el="shade">Yama</button></div>
+      <button class="btn ghost" id="mv-close" type="button">Close <kbd>M</kbd><span class="gp">&#x25CB;</span></button>
+    </div>
+    <div class="mv-cols">
+      <div class="mv-col" id="mv-powers"><div class="eyebrow">Powers of the deva</div></div>
+      <div class="mv-col" id="mv-shared"><div class="eyebrow">Martial arts and movement · every deva</div></div>
+      <div class="mv-col" id="mv-combos"><div class="eyebrow">Combos · Strike and Heavy with a foe in reach</div></div>
+      <div class="mv-col" id="mv-wrath"><div class="eyebrow">Wrath · finisher · emotes</div></div>
+    </div>
+    <div class="padhint">&#x25C0; &#x25B6; deva &middot; right stick scrolls &middot; <span class="gp">&#x25CB;</span> close</div>
+  </div>
+
+  <!-- ======================= CONTROLLER TEST (pause menu) ======================= -->
+  <div id="padtest" class="panel" aria-label="Controller test">
+    <div class="mv-head"><h2>Controller test</h2><div id="pt-status"></div><button class="btn ghost" id="pt-close" type="button">Close</button></div>
+    <div id="pt-btns"></div>
+    <div id="pt-axes"></div>
+    <div class="padhint">Press every button: its box lights. <span class="gp">Options</span> or <kbd>Esc</kbd> back to the court &middot; D-pad then <span class="gp">&#x2715;</span> on Close</div>
+  </div>
+
+  <template id="controls-tpl">
+    <table class="ctl-table">
+      <thead><tr><th>Action</th><th>Keyboard</th><th>Gamepad</th></tr></thead>
+      <tbody>
+        <tr><td>Move / look</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> mouse</td><td><span class="gp">L</span><span class="gp">R</span> sticks</td></tr>
+        <tr><td>Jump · double jump</td><td><kbd>Space</kbd></td><td><span class="gp">&#x2715;</span></td></tr>
+        <tr><td>Fly · hold in the air</td><td>hold <kbd>Space</kbd></td><td>hold <span class="gp">&#x2715;</span></td></tr>
+        <tr><td>Flying: climb · descend</td><td><kbd>Space</kbd><kbd>C</kbd></td><td><span class="gp">&#x2715;</span><span class="gp">R3</span></td></tr>
+        <tr><td>Dash · air-dash out of flight</td><td><kbd>Shift</kbd></td><td><span class="gp">&#x25CB;</span></td></tr>
+        <tr><td>Strike · combos in reach</td><td><kbd>LMB</kbd><kbd>J</kbd></td><td><span class="gp">R2</span></td></tr>
+        <tr><td>Heavy · hold to charge · tap in reach: Smash</td><td><kbd>RMB</kbd><kbd>K</kbd></td><td><span class="gp">L2</span></td></tr>
+        <tr><td>Shape (build)</td><td><kbd>Q</kbd></td><td><span class="gp">L1</span></td></tr>
+        <tr><td>Move skill</td><td><kbd>E</kbd></td><td><span class="gp">R1</span></td></tr>
+        <tr><td>Special</td><td><kbd>F</kbd></td><td><span class="gp">&#x25A1;</span></td></tr>
+        <tr><td>Ultimate · when the star meter is full</td><td><kbd>R</kbd></td><td><span class="gp">&#x25B3;</span></td></tr>
+        <tr><td>Techniques</td><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd></td><td><span class="gp">D-pad</span> &#x2191;&#x2192;&#x2193;&#x2190;</td></tr>
+        <tr><td>Grab · again (or Strike) to throw</td><td><kbd>G</kbd></td><td><span class="gp">L3</span></td></tr>
+        <tr><td>Finisher: grab a foe at low health</td><td><kbd>G</kbd></td><td><span class="gp">L3</span></td></tr>
+        <tr><td>Wrath: awaken when the bar is full</td><td><kbd>V</kbd></td><td><span class="gp">L3</span>+<span class="gp">R3</span> together</td></tr>
+        <tr><td>Warm-up practice: ultimate and wrath refill</td><td colspan="2">until the match starts</td></tr>
+        <tr><td>Guard · reflect at the last moment</td><td><kbd>C</kbd></td><td><span class="gp">R3</span></td></tr>
+        <tr><td>Climb a ledge</td><td colspan="2">jump at it and keep pushing</td></tr>
+        <tr><td>Emote: tap plays the first · hold for the wheel, pick</td><td>hold <kbd>T</kbd> then <kbd>1</kbd>&ndash;<kbd>4</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>hold <span class="gp">Touchpad</span> then <span class="gp">D-pad</span> or stick</td></tr>
+        <tr><td>Voice chat: talk (when set to Push to talk)</td><td>hold <kbd>B</kbd></td><td>keyboard only</td></tr>
+        <tr><td>Controller test</td><td colspan="2">pause menu (<kbd>Esc</kbd> / <span class="gp">Options</span>)</td></tr>
+        <tr><td>Move list</td><td><kbd>M</kbd></td><td>Options menu</td></tr>
+        <tr><td>Scores · menu</td><td><kbd>Tab</kbd><kbd>Esc</kbd></td><td><span class="gp">Share</span><span class="gp">Options</span></td></tr>
+        <tr><td>Host: match settings · realm</td><td><kbd>H</kbd></td><td>Options menu</td></tr>
+        <tr><td>Menus</td><td>mouse</td><td><span class="gp">D-pad</span><span class="gp">&#x2715;</span><span class="gp">&#x25CB;</span></td></tr>
+      </tbody>
+    </table>
+  </template>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+</script>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

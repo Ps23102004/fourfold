@@ -1,0 +1,189 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Fighter viewer</title>
+<style>html,body{margin:0;background:#1b1d26;overflow:hidden;font:12px system-ui;color:#ddd}#info{position:fixed;left:8px;top:8px;white-space:pre}.lab{position:fixed;font:10px system-ui;color:#fff;text-shadow:0 0 2px #000}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script></head><body><div id="info"></div>
+<script type="module">
+// #chars=ranger_m,peasant_m,...  (name+hair, e.g. ranger_m+hair_long; body_m = whole base body)
+// #clips=Punch_Jab,Roll&times=0.1,0.4,0.7  -> a grid: one row per clip, one column per time (fraction of the clip)
+// #devas=fire,water,wind,earth&act=mkick&wind=0.16&strip=0,0.1,0.16,0.3&view=both&grid -> one act at several times for every
+//   deva, front and side, in one picture; window.demo.strip(act, times, view, wind) redraws it and window.demo.measure(act, wind)
+//   gives the striking hand / foot at the contact moment in each fighter's own frame (x = his left, y up, z forward)
+// #pair=fire&vs=water&at=1.2 -> a finisher: the attacker (pair) at the origin playing finA, the victim (vs) 1.25 m in front
+//   facing him playing finV (fk = the attacker's element), as the simulation places them; &strip=0,1,2,3 &view=side|front|both
+//   draws the two at those times; &rage=1 the wrath look; &seat=2.6 the ride seat height; &fk=2 picks a victim pose by hand
+//   (&victim=<el> is the same as &vs). Each model gets the other's bones every step (s.partner), as in the game, so the pair
+//   constraint runs; &mode=hold plays the throat hold (hold / held, victim .9 m in front, .35 m up). window.demo.measure(times)
+//   (pair mode) gives per time: each hand to the victim's neck, the prop tip to his chest, his lowest foot above the floor and
+//   whether a contact beat has a hand within 0.12 m of the neck. Stand-ins mark what vfx.js draws (noose, sphere, cyclone).
+import * as THREE from 'three';
+import { loadFighterAssets, buildCharacter, createFighterModel, CLIPS, ACTS, finKey } from '/js/fighter.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const H = Object.fromEntries(location.hash.slice(1).split('&').filter(Boolean).map((s) => s.split('=')));
+const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.shadowMap.enabled = true; document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x2a2e3c);
+const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, .1, 200);
+scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x5a4a3a, 1.1));
+const sun = new THREE.DirectionalLight(0xffe2b8, 2.6); sun.position.set(4, 8, 6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12 }); scene.add(sun);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x565b6b, roughness: .9 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+scene.add(new THREE.GridHelper(40, 40, 0x777777, 0x4a4a4a));
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .35;
+await loadFighterAssets();
+if (H.devas || H.pair) {                                        // #devas=fire,water,wind,earth&act=idle&at=0.3 : the real fighter models
+  // more options: &light=game (dusk arena light) &bloom &q=low &vx=0&vz=4 (run) &face (one close-up of each face; &ang=35 turns
+  // the camera round the face, in degrees) &ry=0.6 (turn the fighters, radians) &spin=0.5 (turntable, rad/s)
+  const PAIR = H.pair, FKS = ['fire', 'water', 'earth', 'wind', 'storm', 'shade'], HOLD = H.mode === 'hold', pp = [{}, {}];
+  const els = PAIR ? [PAIR, H.vs || H.victim || (PAIR === 'water' ? 'fire' : 'water')] : H.devas.split(','), models = [];
+  if (H.light === 'game') {                           // like the mandir at dusk: warm low sun, cool sky fill, dark violet sky
+    scene.background = new THREE.Color(0x2a2235); scene.fog = new THREE.Fog(0x2a2235, 14, 40);
+    scene.children.filter((o) => o.isLight).forEach((o) => o.removeFromParent());
+    scene.add(new THREE.HemisphereLight(0x8a9ad8, 0x4a3226, .9));
+    const dusk = new THREE.DirectionalLight(0xffa864, 3.2); dusk.position.set(-7, 3.2, 5); dusk.castShadow = true; dusk.shadow.mapSize.set(2048, 2048); Object.assign(dusk.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 }); dusk.shadow.bias = -.0004; dusk.shadow.normalBias = .02; scene.add(dusk);
+    const back = new THREE.DirectionalLight(0x9ab0ff, 1.2); back.position.set(5, 4, -6); scene.add(back);
+    floor.material.color.set(0x5e4e48); scene.environmentIntensity = .25;
+  }
+  for (let i = 0; i < els.length; i++) { const m = await createFighterModel({ el: els[i], quality: H.q || 'high' }); scene.add(m.group); models.push(m); if (H.rage !== undefined && m.setRage) m.setRage(+H.rage); }
+  let t = 0;
+  // &vy=2 (vertical speed, for flight) &air (not on the ground) &wind=0.12 (the act's windup: contact lands at at = wind)
+  const fk = H.fk !== undefined ? +H.fk : Math.max(0, FKS.indexOf(PAIR || 'fire'));
+  const st = (i) => ({ x: PAIR ? 0 : (i - (els.length - 1) / 2) * 1.5, y: 'air' in H ? 1 : PAIR && i && HOLD ? .35 : 0, z: PAIR && i ? (HOLD ? .9 : 1.25) : 0, yaw: (PAIR && i ? Math.PI : 0) + +(H.ry ?? 0) + t * +(H.spin ?? 0), pitch: 0, vx: +(H.vx ?? 0), vy: +(H.vy ?? 0), vz: +(H.vz ?? 0), grounded: !('air' in H), act: PAIR ? (i ? (HOLD ? 'held' : 'finV') : (HOLD ? 'hold' : 'finA')) : H.act || 'idle', at: +(H.at ?? 0), wind: +(H.wind ?? 0), charge: H.charge !== undefined ? +H.charge : undefined, fk, seat: H.seat !== undefined ? +H.seat : undefined });
+  const zoom = +(H.zoom ?? 1); cam.position.set(+(H.cx ?? 0), +(H.cy ?? 1.3), (3 + els.length * 1.05) / zoom); cam.lookAt(+(H.cx ?? 0), +(H.ly ?? 1.05), 0);
+  if (PAIR) { cam.position.set(-5.2 / zoom, 1.4, .62); cam.lookAt(0, 1.0, .62); }      // from the side: the attacker on the right, the victim on the left
+  let post = null;
+  if ('bloom' in H) {
+    const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }] = await Promise.all(['postprocessing/EffectComposer.js', 'postprocessing/RenderPass.js', 'postprocessing/UnrealBloomPass.js', 'postprocessing/OutputPass.js'].map((f) => import('three/addons/' + f)));
+    post = new EffectComposer(renderer); post.addPass(new RenderPass(scene, cam)); const bl = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .38, .6, .9), hp = bl.materialHighPassFilter; post.addPass(bl);
+    // the game's firefly guard (quality.js): a tiny specular hit must not bloom into a sun
+    hp.fragmentShader = hp.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = texture2D( tDiffuse, vUv ); texel.rgb *= min(1., 12. / max(max(texel.r, max(texel.g, texel.b)), 1e-4));'); hp.needsUpdate = true; post.addPass(new OutputPass());
+  }
+  const info = document.getElementById('info'), fc = new THREE.PerspectiveCamera(22, 1, .05, 50), hp = new THREE.Vector3(), W = innerWidth, Hh = innerHeight;
+  const draw2 = () => {
+    if (!('face' in H)) { if (post) post.render(); else renderer.render(scene, cam); info.textContent = `calls ${renderer.info.render.calls}  tris ${renderer.info.render.triangles}`; return; }
+    // a close-up of each face: one tile per deva, camera at face height, turned round by &ang degrees
+    const n = models.length, w = W / n, a = +(H.ang ?? 0) * Math.PI / 180; renderer.setScissorTest(true); fc.aspect = w / Hh; fc.updateProjectionMatrix();
+    models.forEach((m, i) => {
+      m.headPos(hp); const yaw = m.group.rotation.y + a; const dd = +(H.fd ?? 1.05), f0 = m.group.rotation.y; hp.x += Math.sin(f0) * .08; hp.z += Math.cos(f0) * .08;   // aim at the face, not the skull
+      fc.position.set(hp.x + Math.sin(yaw) * dd, hp.y + .03, hp.z + Math.cos(yaw) * dd); fc.lookAt(hp.x, hp.y + .01, hp.z);
+      renderer.setViewport(i * w, 0, w, Hh); renderer.setScissor(i * w, 0, w, Hh); renderer.render(scene, fc);
+    });
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, W, Hh);
+  };
+  // a pair: each model gets the other's bones of the previous frame (s.partner), as main.js gives them in the game
+  const upd = (m, i, dt, S) => { S.partner = PAIR && pp[1 - i].neck ? pp[1 - i] : undefined; m.update(dt, S); };
+  const pts = () => { if (PAIR) models.forEach((m, i) => m.pts(pp[i])); };
+  const tick = (dt) => { t += dt; models.forEach((m, i) => upd(m, i, dt, st(i))); pts(); };
+  // plays an act on one model from at = 0, calling each(at) at every time in `times` (ascending); the others are hidden
+  const run = (m, i, act, times, each, wind = +(H.wind ?? 0)) => {
+    models.forEach((o) => { o.group.visible = o === m; });
+    const S = { ...st(i), x: 0, act: 'idle', at: 0, wind };
+    for (let k = 0; k < 30; k++) m.update(1 / 60, S);
+    S.act = act; let at = 0; m.update(0, S);
+    for (const T of times) { while (at < T - 1e-6) { const d = Math.min(1 / 60, T - at); at += d; S.at = at; m.update(d, S); } each(at); }
+    models.forEach((o) => { o.group.visible = true; });
+  };
+  // #strip=0,0.1,0.2,... : the act at those times (seconds of `at`), one row per deva (and per view: &view=front|side|both);
+  // &across=devas puts the devas in columns and the times in rows (good for one or two times); &grid flows all the
+  // cells (deva, then time, then view) into the grid whose cells are closest to portrait (good for one deva)
+  const strip = (act = H.act || 'idle', times = (H.strip || '0,.1,.2,.3,.4,.5').split(',').map(Number), view = H.view || 'both', wind = +(H.wind ?? 0)) => {
+    const views = view === 'both' ? ['front', 'side'] : [view], tr = H.across === 'devas', N = models.length * times.length * views.length;
+    let nc = tr ? models.length : times.length, rows = (tr ? times.length : models.length) * views.length;
+    if ('grid' in H) { let best = 1e9; for (let c = 1; c <= N; c++) { const r = Math.ceil(N / c), e = Math.abs(Math.log((W / c) / (Hh / r) / .75)); if (e < best) { best = e; nc = c; rows = r; } } }
+    const cw = W / nc, rh = Hh / rows, dist = +(H.dist ?? 4.4);
+    // a 2.5 m tall, 1.9 m wide box fits every cell
+    fc.aspect = cw / rh; fc.fov = 2 * Math.atan(Math.max(1.25, .95 / fc.aspect) / dist) * 180 / Math.PI; fc.updateProjectionMatrix(); renderer.autoClear = false; renderer.setScissorTest(true);
+    renderer.setViewport(0, 0, W, Hh); renderer.setScissor(0, 0, W, Hh); renderer.clear();
+    labels.innerHTML = '';
+    models.forEach((m, i) => run(m, i, act, times, (at) => {
+      const c = times.findIndex((T) => Math.abs(T - at) < 1e-4);
+      views.forEach((v, j) => {
+        const q = (i * times.length + c) * views.length + j, gr = 'grid' in H;
+        const r = gr ? Math.floor(q / nc) : (tr ? c : i) * views.length + j, x = (gr ? q % nc : tr ? i : c) * cw, y = Hh - (r + 1) * rh, ly = m.group.position.y + 1;
+        if (v === 'front') fc.position.set(0, ly, dist); else fc.position.set(-dist, ly, 0);
+        fc.lookAt(0, ly, 0); renderer.setViewport(x, y, cw, rh); renderer.setScissor(x, y, cw, rh); renderer.render(scene, fc);
+        const d = document.createElement('div'); d.className = 'lab'; d.style.left = x + 3 + 'px'; d.style.top = (r * rh + 2) + 'px'; d.textContent = `${els[i]} ${v} ${act} at ${at.toFixed(2)}`; labels.appendChild(d);
+      });
+    }, wind));
+    renderer.setScissorTest(false); renderer.autoClear = true; info.textContent = '';
+  };
+  // where the striking hand / foot is at the contact moment (at = wind), in each fighter's own frame: x = his left, y up, z forward
+  const measure = (act = H.act, wind = +(H.wind ?? 0)) => models.map((m, i) => {
+    const sk = ACTS[act] && ACTS[act].strike; if (!sk) return null;
+    let p = null; const c = new THREE.Vector3();
+    run(m, i, act, [wind], () => { p = (sk[0] ? m.footPos : m.handPos)(sk[1], new THREE.Vector3()); m.group.worldToLocal(p); m.chestPos(c); m.group.worldToLocal(c); }, wind);
+    return { el: els[i], act, limb: (sk[0] ? 'foot' : 'hand') + (sk[1] ? 'R' : 'L'), x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), chestY: +c.y.toFixed(2) };
+  });
+  // a finisher strip: both bodies stepped together from at = 0; columns are times, rows the views (side, front from the victim's left)
+  const pairStrip = (times = (H.strip || '0,.8,1.6,2.4,3.2').split(',').map(Number), view = H.view || 'both', each = null) => {
+    const views = view === 'both' ? ['side', 'front'] : [view], nc = times.length, rows = views.length, cw = W / nc, rh = Hh / rows, dist = +(H.dist ?? 5);
+    fc.aspect = cw / rh; fc.fov = 2 * Math.atan(Math.max(1.25, 1.1 / fc.aspect) / dist) * 180 / Math.PI; fc.updateProjectionMatrix(); renderer.autoClear = false; renderer.setScissorTest(true);
+    renderer.setViewport(0, 0, W, Hh); renderer.setScissor(0, 0, W, Hh); renderer.clear(); labels.innerHTML = '';
+    const S = models.map((m, i) => ({ ...st(i), act: 'idle', at: 0 }));
+    pp[0] = {}; pp[1] = {};
+    for (let k = 0; k < 30; k++) { models.forEach((m, i) => upd(m, i, 1 / 60, S[i])); pts(); }
+    models.forEach((m, i) => { S[i].act = st(i).act; upd(m, i, 0, S[i]); }); pts();
+    let at = 0;
+    for (const [c, T] of times.entries()) {
+      while (at < T - 1e-6) { const d = Math.min(1 / 60, T - at); at += d; models.forEach((m, i) => { S[i].at = at; upd(m, i, d, S[i]); }); pts(); }
+      if (each) { each(at, c); continue; }
+      stand(at);
+      views.forEach((v, r) => {
+        if (v === 'side') fc.position.set(-dist, 1.1, .62); else fc.position.set(dist * .92, 1.35, .62 + dist * .3);      // front: from his other side, a little toward the victim's face
+        fc.lookAt(0, .95, .62); const x = c * cw, y = Hh - (r + 1) * rh; renderer.setViewport(x, y, cw, rh); renderer.setScissor(x, y, cw, rh); renderer.render(scene, fc);
+        const d = document.createElement('div'); d.className = 'lab'; d.style.left = x + 3 + 'px'; d.style.top = (r * rh + 2) + 'px'; d.textContent = `${els[0]} finA / ${els[1]} finV ${v} at ${at.toFixed(2)}`; labels.appendChild(d);
+      });
+    }
+    renderer.setScissorTest(false); renderer.autoClear = true; info.textContent = '';
+  };
+  // where the attacker's hands are against the victim's head and chest (metres), at time T of the finisher
+  const reach = (T) => { pairStrip([T], 'side'); const v = new THREE.Vector3(), a = models[0], b = models[1], h = [0, 1].map((s) => a.handPos(s, new THREE.Vector3())), hd = b.headPos(new THREE.Vector3()), ch = b.chestPos(new THREE.Vector3()), tip = a.propPos(new THREE.Vector3());
+    const r = (p) => +p.toFixed(2); return { T, handL_head: r(h[0].distanceTo(hd)), handR_head: r(h[1].distanceTo(hd)), handR_chest: r(h[1].distanceTo(ch)), handR_neck: r(h[1].distanceTo(hd.clone().setY(hd.y - .12))), handL_neck: r(h[0].distanceTo(hd.clone().setY(hd.y - .12))), tip_chest: r(tip.distanceTo(ch)), victimHeadY: r(hd.y), victimChestY: r(ch.y) }; };
+  // stand-ins for what vfx.js draws in the game, so a still shows what carries the victim: the noose (attacker's hand bone
+  // to the victim's neck bone, as vfx.js draws it), Varuna's sphere, Vayu's breath and cyclone (the game's own windows, in s)
+  const SI = new THREE.Group(); scene.add(SI); const sim = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false });
+  const rope = new THREE.Mesh(new THREE.CylinderGeometry(.018, .018, 1, 6), sim(0xffe0a0, .9)), knot = new THREE.Mesh(new THREE.TorusGeometry(.1, .02, 6, 20), sim(0xffe0a0, .9));
+  const sph = new THREE.Mesh(new THREE.SphereGeometry(1.15, 32, 16), sim(0x60b8ff, .22)), cyc = new THREE.Mesh(new THREE.CylinderGeometry(1.1, .5, 3.6, 24, 1, true), sim(0xd8fff0, .2));
+  SI.add(rope, knot, sph, cyc); const bw = (t, a, b) => t > a && t < b;
+  const stand = (t) => {
+    const A = models[0], B = models[1], el = els[0], v1 = new THREE.Vector3(), v2 = new THREE.Vector3(); SI.children.forEach((o) => { o.visible = false; });
+    if (!PAIR || HOLD) return; t = finKey(t, el);      // the vfx windows are in the story's key time
+    const line = (a, b, mesh) => { mesh.visible = true; mesh.position.copy(a).add(b).multiplyScalar(.5); mesh.scale.set(1, a.distanceTo(b), 1); mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v2.copy(b).sub(a).normalize()); };
+    if ((el === 'water' && bw(t, .45, 2.05)) || (el === 'shade' && bw(t, .6, 2.75))) { A.handPos(el === 'water' ? 1 : 0, v1); const n = B.neckPos(new THREE.Vector3()); line(v1, n, rope); knot.visible = true; knot.position.copy(n); knot.rotation.set(Math.PI / 2, 0, 0); }
+    if (el === 'water' && bw(t, .5, 2.1)) { sph.visible = true; B.chestPos(sph.position); }
+    if (el === 'wind' && bw(t, .4, 1.65)) { A.handPos(1, v1); const h = B.headPos(new THREE.Vector3()); line(h, v1, rope); }
+    if (el === 'wind' && bw(t, 1.55, 2.6)) { cyc.visible = true; cyc.position.set(B.group.position.x, 1.8, B.group.position.z); }
+  };
+  // the pair constraint as numbers, at each time T (both bodies stepped together from 0): each attacker hand to the victim's
+  // neck, the prop's tip to his chest, his lowest foot / lowest contact above the floor, the constraint's weights, and whether
+  // a contact beat (reach or hang over 0.9) really has a hand on the neck (within NECK_OK)
+  const pairMeasure = (times = (H.strip || '0,.4,.8,1.2,1.6,2,2.4,2.8').split(',').map(Number)) => {
+    const out = [], a = models[0], b = models[1], r = (x) => +x.toFixed(3);
+    pairStrip(times, 'side', (T) => {
+      const h = [0, 1].map((s) => a.handPos(s, new THREE.Vector3())), n = b.neckPos(new THREE.Vector3()), c = b.chestPos(new THREE.Vector3()), tip = a.propPos(new THREE.Vector3());
+      const A = a.pair, V = b.pair, dL = h[0].distanceTo(n), dR = h[1].distanceTo(n), grip = Math.max(A.reach, V.hang);
+      out.push({ T: r(T), handL_neck: r(dL), handR_neck: r(dR), tip_chest: r(tip.distanceTo(c)), footLow: r(V.foot), low: r(V.low), reach: r(A.reach), hang: r(V.hang), tip: r(A.tip), carry: r(V.carry), ground: r(V.ground),
+        contact: grip > .9 ? Math.min(dL, dR) < .12 : null, neckY: r(n.y), handRY: r(h[1].y) });
+    });
+    return out;
+  };
+  const labels = document.createElement('div'); document.body.appendChild(labels);
+  const stripMode = 'strip' in H;
+  window.demo = { scene, cam, models, THREE, renderer, strip, measure: PAIR ? pairMeasure : measure, pairMeasure, pairStrip, reach, step(s = 0) { if (stripMode) { if (PAIR) pairStrip(); else strip(); return renderer.info.render; } const n = Math.max(1, Math.round(s * 60)); for (let k = 0; k < n; k++) tick(1 / 60); draw2(); return renderer.info.render; } };
+  if (stripMode) { if (PAIR) pairStrip(); else strip(); } else { window.demo.step(.5); requestAnimationFrame(function loop() { tick(1 / 60); draw2(); requestAnimationFrame(loop); }); }
+  await new Promise(() => {});
+}
+const DEF = { ranger_m: ['body_m', 'hair_simpleparted', 'eyebrows_regular'], peasant_m: ['body_m', 'hair_buzzed', 'eyebrows_regular'], ranger_f: ['body_f', 'hair_long', 'eyebrows_female'], peasant_f: ['body_f', 'hair_buns', 'eyebrows_female'] };
+const make = async (spec) => { const [n, hair] = spec.split('+'); if (n.startsWith('body')) return buildCharacter({ full: true, body: n, hair: hair || null }); const d = DEF[n]; return buildCharacter({ outfit: n, body: d[0], hair: hair || d[1], brows: d[2] }); };
+const chars = (H.chars || 'body_m,ranger_m,peasant_m,body_f,ranger_f,peasant_f').split(','), clips = H.clips ? H.clips.split(',') : null, times = (H.times || '0.5').split(',').map(Number);
+const items = [];
+if (clips) {
+  for (let r = 0; r < clips.length; r++) for (let c = 0; c < times.length; c++) { const ch = await make(chars[0]); ch.root.position.set((c - (times.length - 1) / 2) * 1.75, 0, -r * 2.6); scene.add(ch.root); const mixer = new THREE.AnimationMixer(ch.root), clip = ch.clips[clips[r]]; if (clip) { const a = mixer.clipAction(clip); a.play(); mixer.setTime(clip.duration * times[c]); } items.push({ ch, mixer, clip }); }
+  const w = times.length * 1.75, d = (clips.length - 1) * 2.6; cam.position.set(+(H.cx ?? 0), 1.6 + d * .75, 1.2 + w * .62 + d * .25); cam.lookAt(0, .95 - d * .08, -d / 2);
+} else {
+  for (let i = 0; i < chars.length; i++) { const ch = await make(chars[i]); ch.root.position.set((i - (chars.length - 1) / 2) * 1.5, 0, 0); scene.add(ch.root); const mixer = new THREE.AnimationMixer(ch.root), clip = ch.clips[H.clip || 'Idle_Loop']; if (clip) { mixer.clipAction(clip).play(); mixer.setTime(+(H.t ?? 0.3) * clip.duration); } items.push({ ch, mixer, clip }); }
+  const zoom = +(H.zoom ?? 1); cam.position.set(+(H.cx ?? 0), +(H.cy ?? 1.25), (3 + chars.length * 1.05) / zoom); cam.lookAt(+(H.cx ?? 0), +(H.ly ?? 1.0), 0);
+}
+if (H.ry) for (const it of items) it.ch.root.rotation.y = +H.ry;
+const info = document.getElementById('info');
+const draw = () => { renderer.render(scene, cam); info.textContent = `clips ${Object.keys(CLIPS).length}  calls ${renderer.info.render.calls}  tris ${renderer.info.render.triangles}`; };
+window.demo = { scene, cam, items, CLIPS, THREE, renderer, draw, step(s = 0) { for (const it of items) it.mixer.update(s); draw(); } };
+draw(); requestAnimationFrame(function loop() { if (H.play) for (const it of items) it.mixer.update(1 / 60); draw(); requestAnimationFrame(loop); });
+</script></body></html>

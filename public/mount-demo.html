@@ -1,0 +1,86 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Mount viewer</title>
+<style>html,body{margin:0;background:#2a2235;overflow:hidden;font:12px system-ui;color:#ddd}#info{position:fixed;left:8px;top:8px;white-space:pre;text-shadow:0 0 2px #000}.lab{position:fixed;font:11px system-ui;color:#fff;text-shadow:0 0 2px #000}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script></head><body><div id="info"></div><div id="labs"></div>
+<script type="module">
+// Airavata and Yama's buffalo (js/mounts.js) on a floor in the game's dusk light.
+// #kind=airavata|buffalo|both  &speed=0..20 (m/s; the mount walks off and the camera follows)  &ghost=0..1  &rear (replay the
+// rearing start every 3 s)  &spin=0.4 (turntable, rad/s)  &view=side|front|q|rider|back|top  &grid=side,front,q,rider (one cell
+// per view and per mount)  &rider=0 (hide the stand-in rider)  &q=low (no ink outline)  &zoom=1
+// window.demo = { step(seconds), set({ speed, ghost, spin, view, grid }), view(name), mounts, scene, renderer, THREE }
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createMount } from '/js/mounts.js';
+const H = Object.fromEntries(location.hash.slice(1).split('&').filter(Boolean).map((s) => { const [k, v = ''] = s.split('='); return [k, decodeURIComponent(v)]; }));
+const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x2a2235); scene.fog = new THREE.Fog(0x2a2235, 30, 90);
+// the mandir at dusk (as char-demo.html &light=game): warm low sun, cool sky fill, a cool back light
+scene.add(new THREE.HemisphereLight(0x8a9ad8, 0x4a3226, .9));
+const dusk = new THREE.DirectionalLight(0xffa864, 3.2); dusk.castShadow = true; dusk.shadow.mapSize.set(2048, 2048); Object.assign(dusk.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: .5, far: 60 }); dusk.shadow.bias = -.0004; dusk.shadow.normalBias = .02; scene.add(dusk, dusk.target);
+const back = new THREE.DirectionalLight(0x9ab0ff, 1.2); scene.add(back, back.target);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .25;
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({ color: 0x5e4e48, roughness: .92 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const grid = new THREE.GridHelper(600, 300, 0x7a6a60, 0x6a5a52); grid.position.y = .002; scene.add(grid);
+const kinds = !H.kind || H.kind === 'both' ? ['airavata', 'buffalo'] : [H.kind];
+const P = { speed: +(H.speed ?? 0), ghost: +(H.ghost ?? 0), spin: +(H.spin ?? 0), view: H.view || 'q', grid: H.grid ? H.grid.split(',') : null, rear: 'rear' in H, zoom: +(H.zoom ?? 1) };
+// a stand-in rider: pelvis on the seat, legs astride, torso up (the real fighter takes the seat from mount.seat)
+function dummy() {
+  const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0x8a96b0, roughness: .6 });
+  const add = (geo, x, y, z, rx = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, 0, rz); o.castShadow = true; g.add(o); };
+  add(new THREE.CapsuleGeometry(.17, .45, 4, 8), 0, .42, 0); add(new THREE.SphereGeometry(.13, 12, 8), 0, .88, .02);
+  for (const s of [1, -1]) { add(new THREE.CapsuleGeometry(.08, .42, 4, 8), s * .22, .02, .12, -1.1, s * .5); add(new THREE.CapsuleGeometry(.065, .4, 4, 8), s * .38, -.32, .2, -.2, s * .2); }
+  return g;
+}
+const mounts = kinds.map((k, i) => {
+  const m = createMount(k, { quality: H.q }); m.group.position.set((i - (kinds.length - 1) / 2) * 60, 0, 0); scene.add(m.group);
+  const rider = dummy(); rider.visible = H.rider !== '0'; scene.add(rider);
+  return { m, k, rider, base: m.group.position.clone(), yaw: 0, t: 1e9, seat: new THREE.Vector3() };
+});
+const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, .1, 300), info = document.getElementById('info'), labs = document.getElementById('labs');
+let time = 0;
+function tick(dt) {
+  time += dt;
+  for (const o of mounts) {
+    o.yaw = time * P.spin; o.t += dt; if (P.rear && o.t > 3) o.t = 0;
+    const g = o.m.group; g.position.x += Math.sin(o.yaw) * P.speed * dt; g.position.z += Math.cos(o.yaw) * P.speed * dt;
+    if (Math.hypot(g.position.x - o.base.x, g.position.z - o.base.z) > 120) g.position.copy(o.base);
+    o.m.update(dt, { speed: P.speed, yaw: o.yaw, t: o.t }); o.m.setGhost(P.ghost);
+    o.m.seat(o.seat); o.rider.position.copy(o.seat); o.rider.rotation.y = o.yaw;
+  }
+}
+// a camera for one view of one mount, in the mount's own frame
+const fwd = new THREE.Vector3(), left = new THREE.Vector3(), tgt = new THREE.Vector3();
+function aim(o, view, c) {
+  const g = o.m.group, big = o.k === 'airavata', d = (big ? 13 : 6.5) / P.zoom, cy = big ? 2.2 : 1.05;
+  fwd.set(Math.sin(o.yaw), 0, Math.cos(o.yaw)); left.set(fwd.z, 0, -fwd.x);
+  tgt.copy(g.position).y += cy;
+  if (view === 'rider') {                            // 2.5 m behind and above the seat, over the right shoulder
+    c.position.copy(o.seat).addScaledVector(fwd, -2.5).addScaledVector(left, -.62); c.position.y += 1.6; tgt.copy(o.seat).addScaledVector(fwd, 7); tgt.y += .6;
+  } else {
+    const dir = view === 'side' ? left.clone() : view === 'front' ? fwd.clone() : view === 'back' ? fwd.clone().negate() : view === 'top' ? fwd.clone().multiplyScalar(.15) : fwd.clone().add(left).normalize();
+    c.position.copy(tgt).addScaledVector(dir, d); c.position.y += view === 'top' ? d : d * .12;
+  }
+  c.lookAt(tgt);
+  // the sun sits low on the camera's left so the side we look at is lit
+  dusk.position.copy(g.position).add(new THREE.Vector3(-7, 4.5, 5).applyAxisAngle(new THREE.Vector3(0, 1, 0), o.yaw)); dusk.target.position.copy(g.position);
+  back.position.copy(g.position).add(new THREE.Vector3(5, 4, -6)); back.target.position.copy(g.position);
+}
+function draw() {
+  const cells = []; for (const o of mounts) for (const v of P.grid || [P.view]) cells.push([o, v]);
+  const n = cells.length, nc = n <= 2 ? n : n <= 4 && !P.grid ? 2 : (P.grid ? P.grid.length : 2), nr = Math.ceil(n / nc), W = innerWidth, Hh = innerHeight, cw = W / nc, rh = Hh / nr;
+  renderer.setScissorTest(true); labs.innerHTML = ''; let calls = 0, tris = 0;
+  cells.forEach(([o, v], i) => {
+    const x = (i % nc) * cw, r = Math.floor(i / nc), y = Hh - (r + 1) * rh;
+    cam.aspect = cw / rh; cam.fov = v === 'rider' ? 60 : 35; cam.updateProjectionMatrix(); aim(o, v, cam);
+    renderer.setViewport(x, y, cw, rh); renderer.setScissor(x, y, cw, rh); renderer.render(scene, cam); calls += renderer.info.render.calls; tris += renderer.info.render.triangles;
+    const d = document.createElement('div'); d.className = 'lab'; d.style.left = x + 4 + 'px'; d.style.top = r * rh + 4 + 'px'; d.textContent = `${o.k} ${v}`; labs.appendChild(d);
+  });
+  renderer.setScissorTest(false);
+  info.style.top = Hh - 22 + 'px'; info.textContent = `speed ${P.speed}  ghost ${P.ghost}  calls ${calls}  tris ${tris}  ` + mounts.map((o) => `${o.k} seat y ${o.seat.y.toFixed(2)}`).join('  ');
+}
+window.demo = { mounts, scene, renderer, THREE, P,
+  step(s = 0) { const n = Math.max(1, Math.round(s * 60)); for (let k = 0; k < n; k++) tick(s > 0 ? 1 / 60 : 0); draw(); return renderer.info.render; },
+  set(o) { Object.assign(P, o); draw(); }, view(v) { P.view = v; P.grid = null; draw(); }, rear() { for (const o of mounts) o.t = 0; } };
+tick(0); draw();
+requestAnimationFrame(function loop() { tick(1 / 60); draw(); requestAnimationFrame(loop); });
+</script></body></html>

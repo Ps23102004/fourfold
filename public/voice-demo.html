@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice demo</title>
+<style>
+  :root { --bg: #11131a; --card: #1b1f2b; --ink: #e8e9ee; --dim: #8a90a2; --ok: #4fd18b; --warn: #f2b84b; --bad: #ef6a6a; --acc: #6aa8ff; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; } p.note { color: var(--dim); margin: 0 0 14px; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border-radius: 10px; padding: 12px; }
+  .card h2 { font-size: 16px; margin: 0 0 8px; display: flex; justify-content: space-between; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  button { background: #2a3042; color: var(--ink); border: 1px solid #3a4258; border-radius: 6px; padding: 5px 9px; font: inherit; cursor: pointer; }
+  button.on { background: var(--acc); color: #0b1020; border-color: var(--acc); }
+  .peer { display: grid; grid-template-columns: 52px 1fr 86px 52px; gap: 6px; align-items: center; margin: 4px 0; font-size: 13px; }
+  .bar { height: 8px; background: #2a3042; border-radius: 4px; overflow: hidden; } .bar i { display: block; height: 100%; width: 0; background: var(--ok); }
+  .connected { color: var(--ok); } .connecting { color: var(--warn); } .failed { color: var(--bad); }
+  .dim { color: var(--dim); } #summary { margin: 12px 0 0; color: var(--dim); font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Voice chat engine demo</h1>
+<p class="note">Three players in one page, real RTCPeerConnections between them, synthetic microphones (A 440 Hz, B 554 Hz, C 659 Hz). Click anywhere once if the meters stay at zero (autoplay rules).</p>
+<div id="grid"></div>
+<div id="summary"></div>
+<script type="module">
+import { createVoice, fakeMicStream } from './js/voice.js';
+
+// count live RTCPeerConnections so leaks show up
+let openPCs = 0;
+class CountedPC extends RTCPeerConnection {
+  constructor(c) { super(c); openPCs++; this._open = true; }
+  close() { if (this._open) { this._open = false; openPCs--; } super.close(); }
+}
+const tones = { A: 440, B: 554, C: 659 };
+const players = new Map();             // name -> { id, voice, n }
+let gen = 0;
+const idOf = (name) => players.get(name) && players.get(name).id;
+
+function join(name) {
+  if (players.has(name)) return;
+  const id = name + '-' + (++gen), voice = createVoice({
+    selfId: () => id, RTC: CountedPC,
+    getMedia: async () => fakeMicStream(AudioContext, tones[name]),
+    send: (to, data) => { const s = JSON.stringify(data); setTimeout(() => { for (const p of players.values()) if (p.id === to) p.voice.onSignal(id, JSON.parse(s)); }, 5); },
+  });
+  voice.on((e) => { if (e.type === 'error') console.warn(name, e.text); if (e.type !== 'peer') queueMicrotask(render); });  // buttons follow scripted changes too
+  for (const p of players.values()) { p.voice.peerJoined(id); voice.peerJoined(p.id); }
+  players.set(name, { id, voice });
+  render();
+}
+function leave(name) {
+  const p = players.get(name); if (!p) return;
+  p.voice.dispose(); players.delete(name);
+  for (const o of players.values()) o.voice.peerLeft(p.id);
+  render();
+}
+
+const grid = document.getElementById('grid'), summary = document.getElementById('summary');
+function render() {
+  grid.innerHTML = '';
+  for (const name of ['A', 'B', 'C']) {
+    const p = players.get(name), card = document.createElement('div'); card.className = 'card'; card.dataset.name = name;
+    if (!p) { card.innerHTML = `<h2>${name} <span class="dim">not in room</span></h2><div class="row"><button data-act="join">Join</button></div>`; grid.appendChild(card); continue; }
+    const v = p.voice;
+    card.innerHTML = `<h2>${name} <span class="dim">${p.id}</span></h2>
+      <div class="row"><button data-act="en" class="${v.enabled ? 'on' : ''}">${v.enabled ? 'Voice on' : 'Voice off'}</button><button data-act="leave">Leave</button></div>
+      <div class="row">${['off', 'ptt', 'open'].map((m) => `<button data-mic="${m}" class="${v.mic === m ? 'on' : ''}">mic ${m}</button>`).join('')}<button data-act="ptt">hold to talk</button></div>
+      <div class="peer"><b>me</b><div class="bar"><i data-lvl="${p.id}"></i></div><span data-talk></span><span></span></div>
+      ${[...players.entries()].filter(([n]) => n !== name).map(([n, o]) => `<div class="peer"><b>${n}</b><div class="bar"><i data-lvl="${o.id}"></i></div><span data-st="${o.id}"></span><button data-mute="${o.id}">${v.isMuted(o.id) ? 'unmute' : 'mute'}</button></div>`).join('')}`;
+    grid.appendChild(card);
+  }
+}
+grid.addEventListener('click', async (e) => {
+  const b = e.target.closest('button'), card = e.target.closest('.card'); if (!b || !card) return;
+  const name = card.dataset.name, p = players.get(name);
+  if (b.dataset.act === 'join') join(name);
+  else if (b.dataset.act === 'leave') leave(name);
+  else if (b.dataset.act === 'en') await p.voice.setEnabled(!p.voice.enabled);
+  else if (b.dataset.mic) { const r = await p.voice.setMic(b.dataset.mic); if (!r.ok) console.warn(r.reason); }
+  else if (b.dataset.mute) p.voice.setMuted(b.dataset.mute, !p.voice.isMuted(b.dataset.mute));
+  render();
+});
+grid.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-act="ptt"]'); if (b) players.get(b.closest('.card').dataset.name).voice.ptt(true); });
+addEventListener('pointerup', () => { for (const p of players.values()) p.voice.ptt(false); });
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const lines = [];
+  for (const [name, p] of players) {
+    const v = p.voice; v.update(dt);
+    const card = grid.querySelector(`.card[data-name="${name}"]`), st = v.status();
+    if (card) {
+      for (const el of card.querySelectorAll('[data-lvl]')) el.style.width = (v.speaking(el.dataset.lvl) * 100).toFixed(0) + '%';
+      for (const el of card.querySelectorAll('[data-st]')) { const s = st.peers[el.dataset.st] || '-'; el.textContent = s; el.className = s; }
+      const t = card.querySelector('[data-talk]'); if (t) t.textContent = v.talking ? 'talking' : '';
+    }
+    const lv = [...players.entries()].filter(([n]) => n !== name).map(([n, o]) => n + '=' + v.speaking(o.id).toFixed(2)).join(' ');
+    lines.push(`${name}: enabled=${st.enabled} mic=${st.mic} talking=${st.talking} peers=${JSON.stringify(st.peers)} hears ${lv}`);
+  }
+  summary.textContent = lines.join('\n') + `\nopen RTCPeerConnections: ${openPCs}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+for (const n of ['A', 'B', 'C']) join(n);
+window.demo = { players, join, leave, idOf, get openPCs() { return openPCs; }, v: (n) => players.get(n) && players.get(n).voice };
+</script>
+</body>
+</html>

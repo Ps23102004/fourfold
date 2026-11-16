@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FOURFOLD · HUD demo</title>
+<style>
+  /* a busy, bright "photograph" of a dusk courtyard so readability can be judged */
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body { background:
+    radial-gradient(14vmax 9vmax at 72% 30%, rgba(255, 250, 225, .95), rgba(255, 210, 140, .5) 40%, transparent 70%),
+    radial-gradient(30vmax 14vmax at 20% 82%, rgba(40, 110, 200, .55), transparent 70%),
+    repeating-linear-gradient(90deg, rgba(40, 20, 30, .0) 0 7vw, rgba(40, 20, 30, .55) 7vw 8.2vw, rgba(40, 20, 30, 0) 8.2vw 14vw),
+    linear-gradient(0deg, #3a2a2a 0 18%, #8a6a52 18% 19%, transparent 19%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .06) 0 2px, transparent 2px 9px),
+    linear-gradient(180deg, #ffd27a 0%, #ff9a52 30%, #e8606a 55%, #6b3a8a 80%, #2a1f4a 100%) !important; }
+  #demo-help { position: fixed; right: 12px; bottom: 12px; max-width: 15rem; white-space: normal !important; z-index: 10; font: 12px/1.4 system-ui, sans-serif; color: #fff; background: rgba(0, 0, 0, .55); padding: 6px 12px; border-radius: 4px; pointer-events: none; white-space: nowrap; }
+  #demo-gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #ui { z-index: 1; }
+  #demo-err { position: fixed; inset: 0; display: grid; place-items: center; font: 16px system-ui, sans-serif; color: #fff; background: #200; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<canvas id="demo-gl"></canvas>
+<div id="demo-help">1–6 deva · M move list · L lobby · H host panel · J add/remove a human · G gamepad glyphs · Tab scoreboard · Esc menu · K knock-out · P pause · R fake an arena rejoin · V fake pad (arrows, Enter = Cross, Backspace = Circle) · T hold: emote wheel (1–4 pick) · X letterbox · Z cutscene · B combo burst</div>
+<script type="module">
+// Load index.html's CSS and #ui markup (one source of truth), then drive hud.js with a fake ctx.
+try {
+  const html = await (await fetch('index.html')).text();
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  for (const s of doc.querySelectorAll('head style')) document.head.appendChild(s.cloneNode(true));
+  document.body.prepend(document.importNode(doc.getElementById('ui'), true));
+  // the demo background lives on body; index.html paints body dark
+  document.body.style.background = '';
+} catch (e) {
+  document.body.innerHTML = '<div id="demo-err">Serve this folder over http (the game server) to load index.html.</div>';
+  throw e;
+}
+const THREE = await import('three');
+const { createHud } = await import('./js/hud.js');
+const { EL } = await import('./js/elements.js').catch(() => ({ EL: {} }));
+
+const cam = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 200);
+cam.position.set(0, 1.6, 0); cam.lookAt(0, 1.6, -10); cam.updateMatrixWorld();
+// a transparent 3D layer with stand-in bodies, so the nameplates over the other fighters can be judged
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('demo-gl'), alpha: true, antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight, false);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xfff0dd, 0x302030, 2.2));
+addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); });
+
+// the new kit entries from docs/MOVES.md section 3-5, used while elements.js does not have them yet
+const MOVES = {
+  fire: { t1: ['Fire Tornado', 'A burning vortex travels 16 m forward, pulls foes in and lifts them.', 10, 30], t2: ['Flame Pillars', 'Five fire geysers erupt in a line ahead and launch.', 8, 26],
+    t3: ['Phoenix Dive', 'Leap in an arc to the aim point and crash down in a burning blast.', 11, 30], t4: ['Blaze Aura', '6 s of burning fists and a scorching aura; water puts it out.', 16, 28],
+    fly: ['Jet Flight', 'Fast and loud: fire jets from hands and feet.', 11], grab: ['Burning Hurl', 'Throws him burning; the burst hurts foes nearby.', 12] },
+  water: { t1: ['Frost Stair', 'An ice staircase rises toward the aim: anyone can run up it; fire melts it.', 9, 24], t2: ['Ice Spikes', 'A row of spikes erupts forward and leaves ice cover.', 8, 26],
+    t3: ['Riptide', 'A water whip lashes a cone and pulls foes toward you.', 9, 22], t4: ['Healing Rain', 'Rain heals you and allies and soaks foes for 6 s.', 20, 35],
+    fly: ['Waterspout', 'Rides a column of water down to the ground.', 10], grab: ['Frozen Slam', 'Soaks him; a chilled foe is frozen.', 12] },
+  earth: { t1: ['Stone Stair', 'A stone staircase to 3.2 m: high ground and cover.', 9, 24], t2: ['Fissure', 'The ground splits along 14 m and launches; leaves rock stubs.', 9, 26],
+    t3: ['Rock Barrage', 'Three boulders rise and fly at the aim point; they smash walls.', 10, 28], t4: ['Stone Skin', '6 s of half damage; grabs fail; slower.', 18, 30],
+    fly: ['Stone Disc', 'Stands on a floating slab, low and slow.', 8], grab: ['Earth Slam', 'Slams him down at your feet; the quake hurts foes nearby.', 20] },
+  wind: { t1: ['Vacuum', 'An implosion at the aim point pulls everyone to its centre.', 10, 24], t2: ['Blade Fan', 'Five air slashes in a fan.', 6, 20],
+    t3: ['Whirlwind Kick', 'Spin forward 7 m, turning shots back and kicking foes up.', 9, 24], t4: ['Zephyr Veil', '4 s: shots that hit you turn back; faster; one more air jump.', 14, 26],
+    fly: ['Soar', 'The best flier: keeps height almost for free.', 6], grab: ['Sky Toss', 'Hurls him high and far: the ring-out tool.', 8] },
+  storm: { t1: ['Chain Lightning', 'A bolt to the foe under the crosshair that jumps to two more within 8 m: 14, 10, 7.', 8, 24], t2: ['Rainbow Bow', 'Three prismatic arrows in a tight spread that pierce one foe each.', 7, 22],
+    t3: ['Thunder Drop', 'Vanish and come down on the aim point with a lightning strike: 24, stun 0.4.', 11, 30], t4: ['Storm Mantle', '6 s: melee on him is shocked, his blows chain, +10% speed.', 16, 28],
+    fly: ['Cloud Ride', 'Rides a small storm cloud.', 8], grab: ['Thunder Grip', '14 damage, stun, thrown at 16.', 14] },
+  shade: { t1: ['Soul Drain', 'A 1.5 s channel on the foe in a cone: 5 every 0.25 s, half of it heals him.', 10, 26], t2: ['Karma Mirror', '4 s: 40% of the damage he takes is dealt to whoever dealt it.', 16, 26],
+    t3: ['Buffalo Charge', 'Rides his spectral buffalo forward at 18 m/s: 16 damage, push 12.', 10, 26], t4: ["Death's Shroud", 'A dome of darkness: foes inside are blind and take 4 per second; he heals.', 18, 32],
+    fly: ['Shade Drift', 'Drifts as a shadow.', 9], grab: ['Grip of Judgment', '14 damage, marked 5 s, he heals 8.', 14] },
+};
+// stand-in kits for the devas elements.js does not have yet (ROUND3 section 3); the real kit replaces them as soon as it exists
+const STAND = {
+  storm: { name: 'Storm', color: '#ffd84a', primary: ['Spark Bolts', 'Lightning darts; the third jumps to one more foe.', 0.3, 4], heavy: ['Vajra Throw', 'Hold to charge and hurl the vajra; charged it stuns.', 0.9, 16, 28],
+    shape: ['Storm Cloud', 'A cloud at the aim point strikes a foe under it every second.', 7, 25], move: ['Lightning Step', 'Blink up to 12 m along the aim; a spark burst at both ends.', 4.5, 18],
+    special: ['Thunderclap', 'A shock ring around him: 12 damage, stun.', 9, 30], ult: ["Airavata's Charge", 'A spectral white elephant wreathed in lightning charges a 30 m lane.', 1, 0] },
+  shade: { name: 'Shade', color: '#7a3cff', primary: ['Danda Strikes', 'Heavy bolts of force from the staff of judgment.', 0.4, 6], heavy: ['Kaladanda', 'Hold to charge and hurl the staff; charged it marks the target.', 1.0, 16, 28],
+    shape: ['Gate of Naraka', 'A dark stone gate rises; foes near it are slowed by grasping shadows.', 7, 25], move: ['Shadow Walk', 'Sink into his shadow and travel 10 m, untouchable.', 4.5, 18],
+    special: ['Pasha', 'Throw the noose: the first foe hit is bound and dragged to him.', 9, 28], ult: ['Final Judgment', 'A great wheel of dharma: every foe inside takes 25 plus a quarter of what they miss.', 1, 0] },
+};
+const stand = el => { const d = STAND[el], o = { name: d.name, color: d.color };
+  for (const k of ['primary', 'heavy', 'shape', 'move', 'special', 'ult']) { const a = d[k]; o[k] = { name: a[0], desc: a[1], cd: a[2], cost: a[3], ...(a[4] ? { cost3: a[4], charge: { t2: 0.25, t3: 1 } } : {}) }; }
+  return o; };
+const kit = {};
+for (const el of ['fire', 'water', 'earth', 'wind', 'storm', 'shade']) {
+  const base = EL[el] || (STAND[el] ? stand(el) : {}), m = MOVES[el], k = (kit[el] = { ...base });
+  for (const t of ['t1', 't2', 't3', 't4']) if (!base[t]) k[t] = { name: m[t][0], desc: m[t][1], cd: m[t][2], cost: m[t][3] };
+  if (!base.fly) k.fly = { name: m.fly[0], desc: m.fly[1], drain: m.fly[2] };
+  if (!base.grab) k.grab = { name: m.grab[0], desc: m.grab[1], dmg: m.grab[2] };
+}
+
+const EL4 = ['fire', 'water', 'earth', 'wind', 'storm', 'shade'];
+const fighter = (id, num, name, el, color, team, bot) => ({ id, num, name, el, color, team, bot, local: id === 'me', alive: true, hp: 100, focus: 100, ult: 0,
+  cds: { primary: 0, heavy: 0, shape: 0, move: 0, special: 0, ult: 0, t1: 0, t2: 0, t3: 0, t4: 0 }, dashes: 2, charge: 0, yaw: Math.PI,
+  status: { burn: 0, chill: 0, frozen: 0, stun: 0, down: 0, slow: 0, inv: 0, guard: 0, wet: 0, fly: 0, armor: 0, blaze: 0, veil: 0, held: 0, hold: 0 },
+  env: { ax: 0, ay: 0, az: 0, slow: 1, water: false, blind: false }, b: { x: 0, y: 0, z: 0, onGround: true },
+  headPos(o) { return o.set(this.b.x, this.b.y + 1.72, this.b.z); } });
+const me = fighter('me', 0, 'Parth', 'fire', '#b3262e', 0, false);
+const fighters = [me, fighter('p1', 1, 'Mira of the Tide', 'water', '#2e3f8f', 1, false), fighter('bot0', 6, 'Master Gale', 'wind', '#2f8f6b', 2, true), fighter('bot1', 7, 'Dharma', 'shade', '#e0a020', 3, true),
+  fighter('bot2', 8, 'Bhumi', 'earth', '#5b6770', 4, true), fighter('bot3', 9, 'Indra', 'storm', '#e9dfc8', 5, true)];
+me.rage = 0; me.input = { emote: false, emoteN: -1 };
+const extra = fighter('p2', 2, 'Kiran', 'storm', '#6e2d5c', 1, false);
+// stand-in bodies: the others stand 5, 12 and 26 m away so the plates can be judged near and far
+const bodies = new Map();
+const body = f => { let m = bodies.get(f.id); if (!m) { m = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 1, 4, 12), new THREE.MeshStandardMaterial({ color: (kit[f.el] && kit[f.el].color) || '#ccc', roughness: .6 })); bodies.set(f.id, m); scene.add(m); } return m; };
+const SPOT = { p1: [-1.6, -4.5], bot0: [3, -12], bot1: [-6, -26], p2: [8, -18], bot2: [-9, -15], bot3: [12, -30] };
+const match = { state: undefined, teamOf: f => f.team };
+const spells = { events: [] };
+const ctx = { cam, scene, me, fighters, match, spells, net: { id: 'me', isHost: () => false }, arenaId: 'swarga',
+  setArena(id) { ctx.arenaId = id; hud.toast('setArena(' + id + ')', 3); }, now: () => performance.now() / 1000 };
+const hud = createHud(ctx);
+hud.useKit(kit);
+ctx.hud = hud;
+hud.menu.onVolume = v => hud.toast('Volume ' + Math.round(v * 100) + '%', 1);
+hud.menu.onEffects = on => hud.toast('Effects ' + (on ? 'high' : 'low'), 1);
+hud.menu.onLeave = () => hud.toast('Leave pressed', 1.5);
+
+// scripted scenario, deterministic in time so step(seconds) can jump anywhere
+const PHASES = [['warmup', 6], ['countdown', 3], ['fight', 24], ['roundEnd', 4]];
+const MODES = ['duel', 'ffa', 'teams', 'trial'];
+let burst = 0, T = 0, cycle = 0, phaseI = 0, phaseT = 0, round = 1, nextHit = 1, nextCast = 0.5, nextFeed = 2, paused = false, lobbyOn = false, hostOn = false;
+const names = ['Parth', 'Mira of the Tide', 'Master Gale', 'Dharma'];
+function setMatch() {
+  const mode = MODES[cycle % 4];
+  for (let i = 0; i < fighters.length; i++) fighters[i].team = mode === 'teams' ? i % 2 : i;
+  match.state = { phase: PHASES[phaseI][0], mode, round, t: PHASES[phaseI][1] - phaseT,
+    scores: { 0: (round - 1) % 3, 1: round > 2 ? 1 : 0, 2: 0, 3: 0, 4: 1, 5: 0 }, lives: { me: 3 - (round - 1) % 3, p1: 2, bot0: 1, bot1: 0, bot2: 2, bot3: 1 }, winner: null, settings: { mode: 'auto', bots: 4, skill: 1, finishers: true } };
+}
+function tick(dt) {
+  T += dt; phaseT += dt;
+  if (phaseT >= PHASES[phaseI][1]) {
+    phaseT = 0; phaseI = (phaseI + 1) % PHASES.length;
+    const ph = PHASES[phaseI][0];
+    if (ph === 'countdown') hud.card('Round ' + round, 'First to three', 2.2);
+    if (ph === 'fight') hud.card('Fight!', '', 1.2);
+    if (ph === 'roundEnd') hud.card('Knock-out', 'Mira of the Tide takes the round', 3);
+    if (ph === 'warmup') { round = round % 5 + 1; if (round === 1) cycle++; hud.toast('Mode: ' + MODES[cycle % 4], 2); }
+  }
+  setMatch();
+  // vitals
+  me.focus = Math.min(100, me.focus + 14 * dt);
+  me.ult = Math.min(100, me.ult + 6 * dt);
+  for (const k in me.cds) me.cds[k] = Math.max(0, me.cds[k] - dt);
+  me.charge = (T % 4) < 2.2 ? Math.min(1, ((T % 4) / 2.2)) : 0;
+  me.dashes = (T % 6) < 1.5 ? 0 : (T % 6) < 3 ? 1 : 2;
+  const s = me.status, c = T % 20;
+  s.mark = c > 3 && c < 8 ? 8 - c : 0; s.root = c > 6 && c < 8.5 ? 8.5 - c : 0; s.mantle = c > 9 && c < 15 ? 15 - c : 0; s.mirror = c > 11 && c < 15 ? 15 - c : 0; s.armor = c > 16 ? 20 - c : 0;
+  s.burn = c > 2 && c < 5 ? 5 - c : 0; s.wet = c > 5 && c < 9 ? Math.min(3, Math.floor(c - 4)) : 0;
+  s.chill = c > 8 && c < 10.5 ? 10.5 - c : 0; s.frozen = c > 12 && c < 13.3 ? 13.3 - c : 0; s.stun = c > 15 && c < 15.5 ? 15.5 - c : 0;
+  me.env.blind = c > 17 && c < 19;
+  if (T >= nextCast) { nextCast = T + 1.2 + Math.random(); const k = ['primary', 'heavy', 'shape', 'move', 'special', 't1', 't2', 't3', 't4'][Math.random() * 9 | 0]; me.cds[k] = { primary: .3, heavy: 2.5, shape: 9, move: 6, special: 12, t1: 10, t2: 8, t3: 11, t4: 16 }[k]; me.focus = Math.max(0, me.focus - 18); }
+  // in the air from 4 to 9 s of every 12, flying from 5.5 to 8; holding a foe from 0 to 1 s; a foe walks into grab reach
+  const a = T % 12; me.b.onGround = !(a > 4 && a < 9); s.fly = a > 5.5 && a < 8 ? 1 : 0; s.hold = a < 1 ? 1 - a : 0;
+  SPOT.p1[1] = a > 9.5 && a < 11.5 ? -1.8 : -5;
+  if (me.ult >= 100 && T % 10 < dt) { me.ult = 0; me.cds.ult = 3; }
+  // wrath: fills over 20 s, waits 4 s at 100 (the key pulses), then 12 s of wrath that drains; every 34 s
+  const w = T % 36; me.rage = w < 20 ? w * 5 : w < 24 ? 100 : 0; s.rage = w >= 24 ? 36 - w : 0;
+  // a combo every 6 s: five blows ending in the signature (k 9), my cast ids (num 0)
+  const cb = T % 6, ks = [0, 1, 2, 9, 12];
+  spells.events.length = 0;
+  for (let j = 0; j < ks.length; j++) { const at = 1 + j * 0.35; if (cb >= at && cb - dt < at) spells.events.push({ type: 'hit', kind: 'melee', pow: ks[j] + 1, id: 7, what: 'hit' }); }
+  if (burst > 0) { burst--; spells.events.push({ type: 'hit', kind: 'melee', pow: [7, 8, 10, 13, 14, 15][burst % 6] + 1, id: 9, what: 'hit' }); }
+  if (T >= nextHit) {
+    nextHit = T + 0.7 + Math.random() * 1.2;
+    const dmg = [5, 6, 9, 12, 18, 28, 45][Math.random() * 7 | 0];
+    hud.pop((Math.random() - 0.5) * 6, 0.8 + Math.random(), -6 - Math.random() * 6, String(dmg), ['#ff6a1c', '#2a9df4', '#c9a15a', '#b8f2d8', '#ffffff'][Math.random() * 5 | 0]);
+    hud.hitMarker(dmg >= 28);
+    if (Math.random() < 0.6) { me.hp = Math.max(0, me.hp - dmg * 0.6); hud.hurtFrom((Math.random() * 2 - 1) * Math.PI); }
+    if (me.hp <= 0 && me.alive) { me.alive = false; me.respawnIn = 4; }
+  }
+  if (!me.alive) { me.respawnIn -= dt; if (me.respawnIn <= 0) { me.alive = true; me.hp = 100; } }
+  else me.hp = Math.min(100, me.hp + 2.5 * dt);
+  for (let i = 1; i < fighters.length; i++) {
+    const f = fighters[i], sp = SPOT[f.id], st = f.status, c2 = (T + i * 3) % 9;
+    f.hp = 50 + 50 * Math.sin(T * 0.4 + i); f.alive = f.hp > 8;
+    if (f.id === 'p1') { f.hp = (T % 14) < 7 ? 16 : 70; f.alive = true; }        // finishable half of the time, 4.5 m in front
+    f.b.x = sp[0] + Math.sin(T * 0.7 + i) * 0.8; f.b.z = sp[1]; f.b.y = f.id === 'bot0' && c2 < 4 ? 2.5 : 0;
+    st.burn = c2 < 3 ? 1 : 0; st.wet = c2 > 2 && c2 < 6 ? 2 : 0; st.stun = c2 > 7 ? 1 : 0; st.fly = f.b.y > 0 ? 1 : 0; st.armor = f.el === 'earth' && c2 > 4 ? 1 : 0; st.veil = f.el === 'wind' && c2 > 5 ? 1 : 0;
+  }
+  // camera stands at the player's eyes looking at -z; our body is at the origin facing -z (yaw pi)
+  me.b.x = 0; me.b.z = 0; me.yaw = Math.PI;
+  if (T >= nextFeed) { nextFeed = T + 1.5 + Math.random() * 2.5; const a = names[Math.random() * 4 | 0], b = names[Math.random() * 4 | 0]; hud.feed(a + (Math.random() < .5 ? ' rang out ' : ' knocked out ') + b); }
+  hud.update(dt);
+  spells.events.length = 0;                                  // the lead clears the events after the HUD has read them
+}
+function draw() {
+  for (const f of fighters) { if (f === me) continue; const m = body(f); m.visible = f.alive; m.position.set(f.b.x, f.b.y + 0.9, f.b.z); }
+  for (const [id, m] of bodies) if (!fighters.some(f => f.id === id)) { scene.remove(m); bodies.delete(id); }
+  renderer.render(scene, cam);
+}
+function step(seconds) { let left = Math.max(0, +seconds || 0); while (left > 1e-6) { const d = Math.min(1 / 60, left); tick(d); left -= d; } draw(); }
+// a fake gamepad: arrows = d-pad, Enter = Cross, Backspace = Circle, Space = Square, [ ] = Options not needed (Esc opens the menu)
+const FK = { ArrowUp: 12, ArrowDown: 13, ArrowLeft: 14, ArrowRight: 15, Enter: 0, Backspace: 1, ' ': 2 };
+const fake = { on: false, pad: { connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })) },
+  tap(i) { this.pad.buttons[i].pressed = true; hud.update(1 / 30); this.pad.buttons[i].pressed = false; hud.update(1 / 30); draw(); } };
+navigator.getGamepads = () => (fake.on ? [fake.pad] : []);
+window.demo = { hud, ctx, step, scene, fake };
+
+addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT') return;
+  if (e.key === 't' || e.key === 'T') { me.input.emote = true; if (!e.repeat) me.input.emoteN = -1; return; }
+  if (me.input.emote && e.key >= '1' && e.key <= '4') { me.input.emoteN = +e.key - 1; return; }
+  if (e.key === 'x' || e.key === 'X') { cineOn = !cineOn; hud.cine(cineOn); return; }
+  if (e.key === 'z' || e.key === 'Z') { hud.cutscene('/assets/cine/missing.mp4').then(r => hud.toast('cutscene resolved: ' + r, 2)); return; }
+  if (e.key === 'b' || e.key === 'B') { burst = 6; return; }
+  if (e.key >= '1' && e.key <= '6') me.el = EL4[+e.key - 1];
+  else if (e.key === 'l' || e.key === 'L') { lobbyOn = !lobbyOn; lobbyOn ? hud.showLobby({ onPick: (el, c) => { me.el = el; me.color = c; }, onJoin: o => { hud.lobbyMsg('onJoin: ' + o.name + ' · ' + o.el + ' · ' + o.color + ' · emblem ' + (o.emblem ? Math.round(o.emblem.length / 1024) + ' kB' : 'none')); } }) : hud.hideLobby(); }
+  else if (e.key === 'h' || e.key === 'H') { hostOn = !hostOn; ctx.net.isHost = () => hostOn; hud.showHost(hostOn, st => hud.toast('Start: ' + JSON.stringify(st), 2.5)); }
+  else if (e.key === 'g' || e.key === 'G') hud.gamepad = !hud.gamepad;
+  else if (e.key === 'r' || e.key === 'R') { try { sessionStorage.setItem('fourfold.rejoin', JSON.stringify({ name: 'Parth', el: 'fire', color: '#b3262e', emblem: null, t: Date.now() })); } catch {} location.search = '?v=' + Date.now() + '#arena=naraka'; location.reload(); }
+  else if (e.key === 'v' || e.key === 'V') { fake.on = !fake.on; hud.gamepad = fake.on; hud.toast('fake pad ' + (fake.on ? 'on' : 'off'), 1.2); }
+  else if (fake.on && FK[e.key] !== undefined) { e.preventDefault(); fake.tap(FK[e.key]); }
+  else if (e.key === 'j' || e.key === 'J') { const i = fighters.indexOf(extra); if (i >= 0) fighters.splice(i, 1); else fighters.splice(2, 0, extra); hud.toast(fighters.filter(f => !f.bot).length + ' humans in the court', 1.5); }
+  else if (e.key === 'k' || e.key === 'K') { me.alive = false; me.respawnIn = 4; }
+  else if (e.key === 'p' || e.key === 'P') paused = !paused;
+  else if (e.key === 'Tab') { e.preventDefault(); hud.scoreboard(true); }
+  else if (e.key === 'Escape') hud.menu();
+});
+addEventListener('keyup', e => { if (e.key === 'Tab') hud.scoreboard(false); if (e.key === 't' || e.key === 'T') me.input.emote = false; });
+let cineOn = false;
+
+let last = performance.now();
+(function loop(now) { const dt = Math.min(0.1, (now - last) / 1000); last = now; if (!paused) step(dt); else { hud.update(0); draw(); } requestAnimationFrame(loop); })(last);
+</script>
+</body>
+</html>

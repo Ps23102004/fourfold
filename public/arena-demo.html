@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Court of Four</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1d1830; overflow: hidden; font: 13px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; color: #f4ece2; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 11px; background: rgba(20, 14, 30, .62); border-radius: 8px; pointer-events: none; white-space: pre; font-variant-numeric: tabular-nums; }
+  #keys { position: fixed; left: 12px; bottom: 12px; padding: 6px 10px; background: rgba(20, 14, 30, .5); border-radius: 8px; pointer-events: none; opacity: .85; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="hud">building the Court of Four...</div>
+<div id="keys">1-9 0 - = spawn views 1-12 &middot; O overview &middot; T top-down &middot; C colliders (props in yellow) &middot; M fighter-size markers &middot; drag to orbit</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { ARENAS } from './js/arenas.js';
+// #arena=mandir|swarga|naraka|kailash|samudra picks the arena module (default: mandir)
+const arenaId = (location.hash.match(/arena=([a-z]+)/) || [])[1] || 'mandir';
+const { createArena } = await import((ARENAS.find((a) => a.id === arenaId) || ARENAS[0]).file.replace('./', './js/'));
+import { createPipeline } from './js/quality.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.info.autoReset = false;          // count every pass of a frame (shadow, scene, bloom)
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1200);
+const t0 = performance.now();
+const arena = createArena(scene, renderer);
+const buildMs = Math.round(performance.now() - t0);
+
+// same render pipeline as the game; #q=low|medium|high|ultra picks a tier (not saved), else the game's saved choice or a guess
+const pipe = createPipeline(renderer, scene, camera, { arena, hash: location.hash, auto: false });
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.maxDistance = 260;
+
+// views
+function spawnView(i) {
+  const s = arena.spawns[i]; if (!s) return;
+  camera.position.set(s.x - Math.sin(s.yaw) * 0.01, s.y + 1.65, s.z - Math.cos(s.yaw) * 0.01);
+  controls.target.set(0, 1.2, 0); controls.update();
+}
+function overview() { camera.position.set(52, 58, 70); controls.target.set(0, 0, -2); controls.update(); }
+// straight down over the whole realm (a hair off vertical so OrbitControls keeps its up axis)
+function topDown() { const B = arena.bounds, cx = (B.x0 + B.x1) / 2, cz = (B.z0 + B.z1) / 2; camera.position.set(cx, Math.max(B.x1 - B.x0, B.z1 - B.z0) * 1.05, cz + 0.01); controls.target.set(cx, 0, cz); controls.update(); }
+
+// collider wireframes (rebuilt on toggle so broken jars / spell constructs show their current state)
+let colLines = null;
+function showColliders(on) {
+  if (colLines) { for (const l of colLines) { scene.remove(l); l.geometry.dispose(); } colLines = null; }
+  if (!on) return;
+  const E = [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+  const propCols = new Set(); for (const p of arena.breakables || []) for (const c of p.cols || []) propCols.add(c);
+  const lines = (list, color) => {
+    const p = [];
+    for (const c of list) {
+      if (c.off) continue;
+      const v = [];
+      for (let k = 0; k < 8; k++) v.push([k & 1 ? c.x1 : c.x0, k & 2 ? c.y1 : c.y0, k & 4 ? c.z1 : c.z0]);
+      for (const [a, b] of E) p.push(...v[a], ...v[b]);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.8, toneMapped: false }));
+    l.renderOrder = 99; scene.add(l); return l;
+  };
+  colLines = [lines(arena.colliders.filter((c) => !propCols.has(c)), 0xff2020), lines([...propCols], 0xffd020)];
+}
+
+// 1.8 m fighter-size markers on the spawns (scale reference)
+const marker = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.4, 1.0, 4, 10).translate(0, 0.9, 0), new THREE.MeshStandardMaterial({ color: 0x9fd6ff, roughness: 0.5 }), arena.spawns.length);
+arena.spawns.forEach((s, i) => { marker.setMatrixAt(i, new THREE.Matrix4().makeTranslation(s.x, s.y, s.z)); });
+marker.castShadow = true; marker.visible = false; scene.add(marker);
+
+let colOn = false;
+addEventListener('keydown', (e) => {
+  const sv = '1234567890-='.indexOf(e.key);
+  if (sv >= 0) spawnView(sv);
+  else if (e.key === 'o' || e.key === 'O') overview();
+  else if (e.key === 't' || e.key === 'T') topDown();
+  else if (e.key === 'c' || e.key === 'C') showColliders(colOn = !colOn);
+  else if (e.key === 'm' || e.key === 'M') marker.visible = !marker.visible;
+});
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  pipe.setSize(innerWidth, innerHeight);
+});
+
+// #view=3 (spawn view 3, as key 3; 1..12), #view=o (overview), #view=t (top-down), #c=1 (colliders); combine with &
+const hash = new URLSearchParams(location.hash.slice(1));
+const hv = hash.get('view');
+if (hv && /^\d+$/.test(hv) && +hv >= 1 && +hv <= arena.spawns.length) spawnView(+hv - 1); else if (hv === 't') topDown(); else overview();
+if (hash.get('c') === '1') showColliders(colOn = true);
+
+const hud = document.getElementById('hud');
+let time = 0, frames = 0, fpsT = 0, fps = 0;
+function frame(dt) {
+  time += dt;
+  arena.update(dt, time);
+  controls.update();
+  arena.follow(controls.target.x, controls.target.z);
+  renderer.info.reset();
+  pipe.render();
+  const i = renderer.info.render;
+  hud.textContent = `Court of Four   built in ${buildMs} ms   ${fps} fps   quality ${pipe.tier}\n` +
+    `draw calls ${i.calls}   triangles ${(i.triangles / 1000).toFixed(0)}k   (all passes: shadow + mirror + scene + post)\n` +
+    `colliders ${arena.colliders.length}   props ${arena.breakables.length} (${arena.breakables.filter((p) => p.broken).length} broken)   fires ${(arena.flames || []).length}   ` +
+    `textures ${renderer.info.memory.textures}   geometries ${renderer.info.memory.geometries}`;
+}
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  frames++; fpsT += dt; if (fpsT >= 1) { fps = Math.round(frames / fpsT); frames = 0; fpsT = 0; }
+  frame(dt);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+window.demo = {
+  arena, renderer, scene, camera, controls, pipe, setTier: (t) => pipe.setTier(t),
+  view(v) { if (v === 'o') overview(); else if (v === 't') topDown(); else spawnView(v - 1); },
+  topDown, overview,
+  colliders: (on) => showColliders(colOn = !!on),
+  step(seconds = 1 / 60) {      // advance the arena by hand (1/60 s steps) and render once
+    const n = Math.max(1, Math.round(seconds * 60));
+    for (let k = 1; k < n; k++) { time += 1 / 60; arena.update(1 / 60, time); }
+    frame(1 / 60);
+    return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, time };
+  },
+  // lighting check: show spawn view v, let the metered exposure settle, then read the frame back (640x360).
+  // mean luma, % clipped (luma > 245), % black (luma < 8), % dead (every channel < 8: no hue left either), and in a floor / wall patch the luma std and "detail"
+  // (mean std inside 8x8 blocks = texture you can see, not a gradient).
+  async measure(v, frames = 40) {
+    if (v) this.view(v);
+    for (let k = 0; k < frames; k++) { this.step(1 / 60); await new Promise((r) => setTimeout(r, 0)); }
+    if (pipe.settleExposure) pipe.settleExposure();
+    this.step(1 / 60);
+    const W = 640, H = 360, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(renderer.domElement, 0, 0, W, H);
+    const d = g.getImageData(0, 0, W, H).data, L = (i) => 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+    const patch = (x0, y0, x1, y1) => {
+      const X0 = Math.round(x0 * W), X1 = Math.round(x1 * W), Y0 = Math.round(y0 * H), Y1 = Math.round(y1 * H);
+      let s = 0, s2 = 0, n = 0, bs = 0, bn = 0;
+      for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) { const l = L((y * W + x) * 4); s += l; s2 += l * l; n++; }
+      for (let by = Y0; by + 8 <= Y1; by += 8) for (let bx = X0; bx + 8 <= X1; bx += 8) {
+        let a = 0, a2 = 0; for (let y = by; y < by + 8; y++) for (let x = bx; x < bx + 8; x++) { const l = L((y * W + x) * 4); a += l; a2 += l * l; }
+        bs += Math.sqrt(Math.max(0, a2 / 64 - (a / 64) ** 2)); bn++;
+      }
+      const m = s / n; return { mean: +m.toFixed(1), std: +Math.sqrt(Math.max(0, s2 / n - m * m)).toFixed(1), detail: +(bs / bn).toFixed(2) };
+    };
+    let s = 0, clip = 0, blk = 0, dead = 0; const n = W * H;
+    for (let i = 0; i < d.length; i += 4) { const l = L(i); s += l; if (l > 245) clip++; if (l < 8) blk++; if (Math.max(d[i], d[i + 1], d[i + 2]) < 8) dead++; }
+    return { view: v, mean: +(s / n).toFixed(1), clip: +(clip / n * 100).toFixed(2), black: +(blk / n * 100).toFixed(2), dead: +(dead / n * 100).toFixed(2),
+      ev: pipe.exposure ? +pipe.exposure.ev.toFixed(2) : 0, floor: patch(0.3, 0.8, 0.7, 0.97), wall: patch(0.3, 0.3, 0.7, 0.5), canvas: cv };
+  },
+};
+</script>
+</body>
+</html>

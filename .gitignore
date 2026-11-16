@@ -1,0 +1,14 @@
+node_modules
+.worker/*.log
+assets-src
+dist
+certs
+.worker/
+.serena/
+docs/concepts/
+docs/shots/
+*.key
+*.pem
+.env*
+*.bak*
+.DS_Store

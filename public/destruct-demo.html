@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FOURFOLD destruction</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1d1830; overflow: hidden; font: 14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; color: #f4ece2; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 16px; top: 14px; max-width: min(560px, calc(100vw - 32px)); pointer-events: none; text-shadow: 0 1px 3px #000a; }
+  #title { font-size: 22px; font-weight: 700; }
+  #stats { position: fixed; right: 12px; bottom: 10px; font: 12px/1.35 ui-monospace, Menlo, monospace; background: #0008; padding: 6px 9px; border-radius: 6px; white-space: pre; pointer-events: none; }
+  #help { position: fixed; left: 16px; bottom: 10px; font-size: 12px; opacity: .7; pointer-events: none; max-width: calc(100vw - 32px); }
+</style>
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="hud"><div id="title">FOURFOLD destruction</div><div id="desc"></div></div>
+<div id="stats"></div>
+<div id="help">Space hit all (45) · T one big blow (topple) · F fire · W water · B blast · R reset · P realm palette · 1..9 frame a kind · drag to orbit · demo.hit(kind, dmg, el), demo.step(s), demo.view(kind), demo.palette(name)</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createDestruct, STYLES } from './js/destruct.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.info.autoReset = false;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 400);
+camera.position.set(0, 14, 30);
+const controls = new OrbitControls(camera, renderer.domElement); controls.target.set(0, 1.5, 0); controls.update();
+{ const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, '#2a3a6a'); gr.addColorStop(0.5, '#8a6a8a'); gr.addColorStop(1, '#e8b080'); g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; scene.background = t; scene.fog = new THREE.Fog(0x8a7080, 60, 160); }
+{ const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  g.fillStyle = '#4b4743'; g.fillRect(0, 0, S, S);
+  for (let r = 0; r < 6; r++) { let x = (r % 2) * -40; while (x < S) { const w = 60 + Math.random() * 70, h = S / 6, v = 110 + Math.random() * 30 | 0; g.fillStyle = `rgb(${v},${v - 6},${v - 14})`; g.fillRect(x + 3, r * h + 3, w - 6, h - 6); x += w; } }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(12, 12); tex.anisotropy = 8;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.MeshStandardMaterial({ color: 0x9a9088, map: tex, roughness: 0.95 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor); }
+const sun = new THREE.DirectionalLight(0xffd2a0, 2.6); sun.position.set(-18, 26, 14); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -28, right: 28, top: 28, bottom: -28, near: 1, far: 90 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+scene.add(sun, new THREE.HemisphereLight(0xa0b0ff, 0x5a4a3a, 1.0));
+// a raised step and a wall box, so debris meets more than flat ground
+const step = new THREE.Mesh(new THREE.BoxGeometry(6, 0.6, 3), new THREE.MeshStandardMaterial({ color: 0x8a7a68, roughness: 0.9 })); step.position.set(16, 0.3, 9); step.castShadow = step.receiveShadow = true; scene.add(step);
+
+const H = new URLSearchParams(location.hash.slice(1));
+const LAYOUT = [['pillar', -15, -8], ['lamp', -10, -8], ['statue', -5, -8], ['idol', 0, -8], ['shrine', 6, -8], ['arch', 14, -8],
+  ['tree', -15, 1, 'broad'], ['tree', -9, 1, 'conifer'], ['tree', -3, 1, 'palm'], ['tree', 3, 1, 'bare'], ['wall', 10, 1], ['stall', 16, 1],
+  ['cart', -14, 9], ['urn', -9, 9], ['jar', -6, 9], ['crate', -3, 9], ['rock', 2, 9], ['custom', 8, 9]];
+let D, arena, style = H.get('arena') || 'mandir', clock = 0, paused = H.has('paused');
+function build() {
+  if (D) D.dispose();
+  arena = { colliders: [{ x0: -50, x1: 50, y0: -1, y1: 0, z0: -50, z1: 50 }, { x0: 13, x1: 19, y0: 0, y1: 0.6, z0: 7.5, z1: 10.5 }], killY: -12 };
+  arena.groundAt = (x, z, y = 50) => { let b = -Infinity; for (const c of arena.colliders) if (!c.off && x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1 && c.y1 <= y + 1e-6 && c.y1 > b) b = c.y1; return b; };
+  D = createDestruct(scene, arena, { style });
+  for (const [kind, x, z, variant] of LAYOUT) {
+    if (kind === 'custom') {      // an arena-built mesh: a little carved nandi block
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 0.9), new THREE.MeshStandardMaterial({ color: 0x8a8070, roughness: 0.9 })); m.position.set(x, 0.5, z); m.castShadow = true; scene.add(m); old.push(m);
+      D.add({ kind, x, z, mesh: m, hp: 100 });
+    } else D.add({ kind, x, z, variant, yaw: kind === 'wall' ? 0.3 : 0 });
+  }
+  D.onStage = (p, s, info) => { if (s >= 3) shake = 0.4; };
+}
+const old = [];
+let shake = 0;
+build();
+
+function props(kind) { return D.list.filter((p) => !kind || p.kind === kind || (p.kind === 'tree' && kind === 'tree-' + (LAYOUT[p.id][3]))); }
+const ELN = ['fire', 'water', 'earth', 'wind', 'storm', 'shade'];
+const demo = window.demo = {
+  get D() { return D; }, scene, camera, renderer,
+  hit(kind, dmg = 45, el = 'earth', dir = [1, 0.25]) { const r = []; for (const p of props(kind)) r.push(D.hit(p.id, dmg, { dx: dir[0], dz: dir[1], el, y: p.y + p.h * 0.5 })); return r; },
+  ignite(kind) { return props(kind).map((p) => D.ignite(p.id, 8)); },
+  blast(x = 0, z = 1, r = 8, power = 14) { return D.impulse(x, 0.5, z, r, power, 6); },
+  reset() { D.reset(); },
+  step(s = 0.1) { paused = true; const n = Math.max(1, Math.round(s * 60)); for (let i = 0; i < n; i++) { clock += 1 / 60; D.update(1 / 60, clock, []); } draw(); return D.stats(); },
+  view(kind, d = 7, h = 3) { const p = props(kind)[0]; if (!p) return; controls.target.set(p.x, p.y + Math.min(p.h * 0.5, 2.5), p.z); camera.position.set(p.x + d * 0.6, p.y + h + p.h * 0.4, p.z + d); controls.update(); draw(); },
+  palette(name) { style = STYLES[name] ? name : 'mandir'; for (const m of old) scene.remove(m); old.length = 0; build(); draw(); return style; },
+  play() { paused = false; },
+  stats: () => D.stats(),
+};
+const names = Object.keys(STYLES);
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') demo.hit(null, 45);
+  if (e.code === 'KeyT') demo.hit(null, 400);
+  if (e.code === 'KeyF') demo.hit(null, 10, 'fire');
+  if (e.code === 'KeyW') demo.hit(null, 0.01, 'water');
+  if (e.code === 'KeyB') demo.blast();
+  if (e.code === 'KeyR') demo.reset();
+  if (e.code === 'KeyP') demo.palette(names[(names.indexOf(style) + 1) % names.length]);
+  if (/^Digit[1-9]$/.test(e.code)) demo.view(['pillar', 'lamp', 'statue', 'idol', 'shrine', 'arch', 'tree', 'wall', 'stall'][+e.code.slice(5) - 1]);
+});
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+const statsEl = document.getElementById('stats'), desc = document.getElementById('desc');
+function draw() {
+  renderer.info.reset(); renderer.render(scene, camera);
+  const s = D.stats();
+  statsEl.textContent = `realm ${style}\nprops ${s.props}  broken ${s.broken}\nbodies ${s.bodies} (awake ${s.awake})\nprop calls ${s.calls}  tris ${s.tris}\nframe calls ${renderer.info.render.calls}`;
+  desc.textContent = 'Every kind of breakable scenery: three stages of damage, collapse into rigid pieces, toppling, fire.';
+}
+let last = performance.now();
+renderer.setAnimationLoop((t) => {
+  const dt = Math.min(0.05, (t - last) / 1000); last = t;
+  if (!paused) { clock += dt; D.update(dt, clock, []); }
+  draw();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "fourfold",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "for f in tools/test-*.mjs tools/hud-check.mjs; do echo \"== $f\"; node \"$f\" > /tmp/fourfold-test.log 2>&1 || { tail -40 /tmp/fourfold-test.log; echo \"FAILED: $f\"; exit 1; }; tail -1 /tmp/fourfold-test.log; done; echo 'all suites passed'"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "socket.io": "^4.8.4",
+    "three": "^0.187.0"
+  }
+}

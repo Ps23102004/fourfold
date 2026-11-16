@@ -1,0 +1,10 @@
+node_modules
+.worker
+.git
+.serena
+docs
+tools
+assets-src
+*.zip
+dist
+certs
