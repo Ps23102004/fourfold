@@ -76,15 +76,24 @@ function playersMap(R) {
 const perSecond = (n) => { let t = 0, c = 0; return () => { const now = Date.now(); if (now - t >= 1000) { t = now; c = 0; } return ++c <= n; }; };
 
 // one address may hold only so many connections open (a room of six, a few tabs, a household behind one router): a public server must not let
-// a single machine fill the 500 rooms. Behind a proxy (Caddy, Cloudflare Tunnel) set TRUST_PROXY=1 so the visitor's address is the one it forwards.
+// a single machine fill the 500 rooms. Behind a proxy the visitor's address comes from a header, and only the header YOUR proxy sets is believed
+// (a visitor can send any header himself): TRUST_PROXY=1 (Caddy, nginx) reads the LAST x-forwarded-for entry, the one the proxy itself appended;
+// TRUST_PROXY=cloudflare (Cloudflare Tunnel) reads cf-connecting-ip, which Cloudflare's edge always overwrites. Unset: the socket's own address.
 const MAX_PER_IP = Number(process.env.MAX_CONN_PER_IP) || 24, perIp = new Map();
-const ipOf = (s) => { const f = process.env.TRUST_PROXY ? String(s.handshake.headers["cf-connecting-ip"] || s.handshake.headers["x-forwarded-for"] || "").split(",")[0].trim() : ""; return f || s.handshake.address || "?"; };
+const ipOf = (s) => {
+  const h = s.handshake.headers, t = process.env.TRUST_PROXY;
+  let f = "";
+  if (t === "cloudflare") f = String(h["cf-connecting-ip"] || "").trim();
+  else if (t) f = String(h["x-forwarded-for"] || "").split(",").pop().trim();
+  return f || s.handshake.address || "?";
+};
+
 io.on("connection", (socket) => {
   const q = socket.handshake.query || {};
+  const ip = ipOf(socket);      // checked BEFORE the room is looked up: a refused connection must never create one
+  if ((perIp.get(ip) || 0) >= MAX_PER_IP) { socket.emit("full"); socket.disconnect(true); return; }
   const R = roomOf(roomCode(q.room));
   if (!R) { socket.emit("full"); socket.disconnect(true); return; }
-  const ip = ipOf(socket);
-  if ((perIp.get(ip) || 0) >= MAX_PER_IP) { socket.emit("full"); socket.disconnect(true); return; }
   perIp.set(ip, (perIp.get(ip) || 0) + 1);
   const code = R.code, all = () => io.to(code), others = () => socket.to(code);
   socket.join(code); R.sockets.add(socket.id); R.emptyMark = null;

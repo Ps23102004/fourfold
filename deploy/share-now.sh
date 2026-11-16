@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 command -v cloudflared >/dev/null || { echo "install it once:  brew install cloudflared"; exit 1; }
 PORT="${PORT:-3077}"
-NO_HTTPS=1 TRUST_PROXY=1 PORT="$PORT" node server.js >/tmp/fourfold-share.log 2>&1 &
+NO_HTTPS=1 TRUST_PROXY=cloudflare PORT="$PORT" node server.js >/tmp/fourfold-share.log 2>&1 &
 GAME=$!
 trap 'kill $GAME 2>/dev/null' EXIT
 for i in $(seq 1 40); do curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1 && break; sleep .25; done

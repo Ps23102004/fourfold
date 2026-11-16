@@ -24,7 +24,7 @@ You already have the groundwork: an SSH key (`~/.ssh/oracle_free`) and a boot sc
 4. **Your own domain** (optional): point an A record at the IP and run `deploy/deploy-oracle.sh <ip> play.yourname.com`.
 5. **Update** after changes: run the same command again. **Look at it**: `ssh -i ~/.ssh/oracle_free ubuntu@<ip> 'sudo docker compose -f fourfold/deploy/docker-compose.prod.yml logs --tail 50'`.
 
-What the deployment sets: the game runs with `NO_HTTPS=1` (Caddy provides https), `TRUST_PROXY=1` (so the cap of 24 connections per visitor address sees the real visitor), one container only (rooms live in memory). Oracle's free outbound traffic (10 TB a month) is far more than a six-player room uses. An idle free VM can be reclaimed if its CPU stays near zero for a week: a game that gets played is fine; keep an eye on the account email.
+What the deployment sets: the game runs with `NO_HTTPS=1` (Caddy provides https), `TRUST_PROXY=1` (so the cap of 24 connections per visitor address sees the real visitor: it believes only the last `x-forwarded-for` entry, the one Caddy appends; behind a Cloudflare Tunnel the value is `cloudflare`, which reads `cf-connecting-ip`; with it unset, headers are ignored), one container only (rooms live in memory). Oracle's free outbound traffic (10 TB a month) is far more than a six-player room uses. An idle free VM can be reclaimed if its CPU stays near zero for a week: a game that gets played is fine; keep an eye on the account email.
 
 Not tested here: the deploy scripts were checked for syntax and the Docker + Caddy stack was run and played through locally (https and a websocket join through Caddy), but no real Oracle account was used, so step 1 and 2 are yours.
 
