@@ -32,7 +32,7 @@ const RIDER = { fire: 'Every blow burns; the finisher burns longer.', water: 'Ev
   storm: 'The vajra swings as a mace; lightning on a soaked or chilled foe hits 40% harder.', shade: 'The danda is a staff; a marked foe takes 20% more from everything.' };
 const BLOW_K = { chain: [0, 1, 2, 3], dive: [4], lunge: [5], palm: [10], kick: [16] };      // a Heavy tap in reach opens the H string (player.js COMBO_TABLE 'H': the Smash), not the old power palm      // MELEE indices of the shared moves
 const SHARED = [
-  { id: 'weapon', isNew: 1, k: [['B in the warm-up'], ['B in the warm-up']], name: 'Weapon', desc: () => '' },
+  { id: 'weapon', isNew: 1, k: [['B'], []], name: 'Weapon', desc: () => '' },
   { id: 'kick', isNew: 1, k: [['X', 'mouse back'], ['Share']], name: 'Kick', n: '7 dmg', desc: () => 'A kick with the foot, never the weapon, free of focus. Chain it: after one blow a Sweep, after two a Roundhouse, after three an Axe Kick; two kicks make a Side Kick.' },
   { id: 'chain', k: [['LMB', 'J'], ['R2']], name: 'Martial chain', n: '8 · 9 · 11 · 13 dmg', desc: el => 'Strike with a foe in reach: jab, cross, spin kick, rising finisher. ' + riderOf(el) },
   { id: 'dive', isNew: 1, k: [['LMB', 'J'], ['R2']], pre: 'airborne', name: 'Dive kick', n: '12 dmg', desc: () => 'Strike in the air with a foe below or ahead: spikes him down and bounces you up.' },
@@ -1216,7 +1216,7 @@ export function createHud(ctx) {
         const pl = ctx.me, wid = pl && pl.el === el && pl.weapon ? pl.weapon : weaponOf(el), w = infoOf(el, wid), W = kitOf(el)[0] === wid;
         if (w) {
           txt(R.b, 'Weapon \u00b7 ' + w.name + (W ? ' \u2605' : ''));
-          txt(R.d, w.desc + ' The element rides every blow; the weapon changes the speed, the reach and the finisher. Kicks are the foot\'s, not the weapon\'s.');
+          txt(R.d, w.desc + ' Press B in the warm-up to change it. The element rides every blow; the weapon changes the speed, the reach and the finisher; kicks are the foot\'s.');
           txt(R.n, 'damage x' + num(w.dmg) + ' \u00b7 time x' + num(w.spd) + ' \u00b7 reach ' + (w.reach >= 0 ? '+' : '') + num(w.reach) + ' m' + (w.bow ? ' \u00b7 arrows x' + num(w.bow.dmg) : ''));
         } else { txt(R.b, 'Weapon'); txt(R.d, ''); txt(R.n, ''); }
       } else if (m.id === 'grab') {
