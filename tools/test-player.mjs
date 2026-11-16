@@ -342,8 +342,8 @@ const faked = () => fakes.length > 0;
   const w = world(), y = w.add('y', 'shade', 0, 0, 0), v = w.add('v', 'fire', 0, 2.5, Math.PI); settle(w);
   y.input.primary = true; w.step(DT); assert.equal(y.act, 'staffL', 'staff act: ' + y.act); y.input.primary = false; w.step(.4);
   assert.ok(w.calls.some((c) => c.fn === 'melee' && c.reach >= 2.6), 'staff blow at 2.5 m');
-  const g = world(), a = g.add('a', 'fire', 0, 0, 0); g.add('v', 'water', 0, 2.5, Math.PI); settle(g); a.input.primary = true; g.step(DT); a.input.primary = false; g.step(.4);
-  assert.ok(!g.calls.some((c) => c.fn === 'melee'), 'fists do not reach 2.5 m');
+  const g = world(), a = g.add('a', 'fire', 0, 0, 0); g.add('v', 'water', 0, 4.4, Math.PI); settle(g); a.input.primary = true; g.step(DT); a.input.primary = false; g.step(.4);
+  assert.ok(!g.calls.some((c) => c.fn === 'melee'), 'fists do not reach 4.4 m (a person gets strike assist out to reach + 1.6 m = 3.8 m, ROUND8 section 3)');
   ok('staff reach' + (faked() ? ' (kit faked)' : '')); unfake();
 }
 { // hazards: lava burns 6 per second when standing in it, not when flying over; ice: a third of the grip; arenas without lists: as before
