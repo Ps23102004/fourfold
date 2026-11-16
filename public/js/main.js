@@ -531,9 +531,9 @@ function winClip() {
 // ---- loop
 const FAR2 = 20 * 20;      // past 20 m a fighter's cloth is not simulated: at that size its sway does not show
 const clock = new THREE.Clock();
-let stepDt = 0, skipDraw = false;
+let stepDt = 0, skipDraw = false, devFreeze = false;      // devFreeze: the live loop barely advances, so ff.step() is the only clock (tools/shot.mjs frame-by-frame captures)
 const frame = () => {
-  const raw = stepDt || Math.max(1e-4, Math.min(clock.getDelta(), 1 / 30)), dt = raw;
+  const raw = stepDt || (devFreeze ? (clock.getDelta(), 1e-4) : Math.max(1e-4, Math.min(clock.getDelta(), 1 / 30))), dt = raw;
   time += dt; pollPad();
   if (hud.gamepad !== pad.on) hud.gamepad = pad.on;
   pipe.warmOthers = !playing || !!(typeof hud.menu === 'function' && hud.menu.isOpen());      // the other quality tiers warm up only where one can be picked
@@ -598,7 +598,7 @@ const frame = () => {
   if (!stepDt) pipe.tick(raw);
 };
 renderer.setAnimationLoop(pipe.pace(frame));      // frame pacing (quality.js): a steady rate rather than one that swings
-if (DEV) window.ff = { camFree(o) { devCam = o || null; }, camSet(yaw, pitch, dist) { camYaw = yaw; camPitch = pitch; if (dist) camDist = dist; }, setEl(el, weapon) { const f = ctx.me; f.el = el; f.weapon = validWeapon(el, weapon) || defaultWeapon(el); return giveModel(f); }, lotus, ctx, net, scene, cam, renderer, composer, pipe, arena, bots, THREE, cine, get me() { return ctx.me; }, get voice() { return voice; }, setBots, setEmblem,
+if (DEV) window.ff = { freeze(on) { devFreeze = !!on; }, camFree(o) { devCam = o || null; }, camSet(yaw, pitch, dist) { camYaw = yaw; camPitch = pitch; if (dist) camDist = dist; }, setEl(el, weapon) { const f = ctx.me; f.el = el; f.weapon = validWeapon(el, weapon) || defaultWeapon(el); return giveModel(f); }, lotus, ctx, net, scene, cam, renderer, composer, pipe, arena, bots, THREE, cine, get me() { return ctx.me; }, get voice() { return voice; }, setBots, setEmblem,
   get tier() { return pipe.tier; }, setTier: (t) => pipe.setTier(t), draw: () => pipe.render(),
   look(yaw, pitch) { camYaw = yaw; if (pitch !== undefined) camPitch = pitch; },
   step(seconds = 1) { stepDt = 1 / 60; const n = Math.round(seconds * 60); try { for (let i = 0; i < n; i++) { skipDraw = i < n - 1; frame(); } } finally { stepDt = 0; skipDraw = false; } } };

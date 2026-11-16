@@ -21,7 +21,7 @@ for (const [id, w] of Object.entries(WEAPONS)) {
   else { const r = w.dmg / w.spd, rb = w.bow.dmg / w.bow.cd; ok(r >= .96 && rb > 1.1 && rb < 1.2, `${id}: melee ${r.toFixed(2)}, ranged ${rb.toFixed(2)} per second`); }
 }
 const used = new Set(Object.values(KIT).flat()); ok([...Object.keys(WEAPONS)].every((id) => used.has(id)), 'every weapon belongs to some deva');
-for (const el of ELEMENTS) for (const id of kitOf(el)) ok(WEAPONS[id].mesh !== 'own' || id === 'vajra' || id === 'danda', `${el}/${id}: only vajra and danda use the baked prop`);
+for (const el of ELEMENTS) for (const id of kitOf(el)) ok(typeof WEAPONS[id].mesh === 'string' && WEAPONS[id].mesh === id, `${el}/${id}: every weapon, the vajra and danda included, has a code-built body`);
 ok(KIT.storm[0] === 'vajra' && KIT.shade[0] === 'danda', "Indra's default is the vajra, Yama's the danda");
 
 // 2. validation: a weapon only belongs to its deva

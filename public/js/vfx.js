@@ -2925,7 +2925,7 @@ export function createVfx(scene, ctx) {
     if (a === 'jabL' || a === 'ppalm') return 0;
     if (a === 'jabR' || a === 'upper' || a === 'lunge') return 1;
     if (a === 'mkick' || a === 'airkick' || a === 'kfront' || a === 'ksweep' || a === 'kaxe' || a === 'kside') return 3;
-    if (a === 'staffL' || a === 'staffR' || a === 'staffSpin') return 4;      // Yama's staff blows: the trail follows the tip
+    if (a === 'staffL' || a === 'staffR' || a === 'staffSpin' || a.startsWith('w_')) return 4;      // the weapon's swings (fighter.js w_*): the trail follows its tip      // Yama's staff blows: the trail follows the tip
     return -1;
   }
   function drawMelee(f, S, C, dt) {

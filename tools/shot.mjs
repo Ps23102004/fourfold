@@ -43,7 +43,7 @@ if (process.argv[1] && /[\\/]shot\.mjs$/.test(process.argv[1])) {
       const kits = await page.evaluate(async () => (await import('/js/weapons.js')).KIT);
       for (const el of Object.keys(kits)) for (const w of kits[el]) {
         await page.evaluate(([el, w]) => window.ff.setEl(el, w), [el, w]);
-        await page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; f.respawn(ff.arena.spawns[0]); ff.camSet(f.yaw + Math.PI, -.12, 2.7); });
+        await page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; f.respawn(ff.arena.spawns[0]); ff.camSet(f.yaw, -.12, 2.7); });
         await step(.6); await shot(`w-${el}-${w}-idle`);
         await page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; b.b.x = f.b.x + Math.sin(f.yaw) * 2; b.b.z = f.b.z + Math.cos(f.yaw) * 2; b.b.y = f.b.y; b.hp = 100; });
         await page.keyboard.down('KeyJ'); await step(.14); await shot(`w-${el}-${w}-swing`); await page.keyboard.up('KeyJ'); await step(.8);
@@ -87,7 +87,7 @@ if (process.argv[1] && /[\\/]shot\.mjs$/.test(process.argv[1])) {
     // the bow's arrows in flight and a heavy weapon's finisher flourish
     fx: async ({ page, shot, step }) => {
       await page.evaluate(() => { const b = window.ff.bots[0]; b.brain.update = () => {}; });
-      const place = (d, yaw) => page.evaluate(([d, yaw]) => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; f.respawn(ff.arena.spawns[0]); b.b.x = f.b.x + Math.sin(f.yaw) * d; b.b.z = f.b.z + Math.cos(f.yaw) * d; b.b.y = f.b.y; b.hp = 100; ff.camSet(f.yaw + Math.PI, -.1, 3.2); }, [d, yaw]);
+      const place = (d, yaw) => page.evaluate(([d, yaw]) => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; f.respawn(ff.arena.spawns[0]); b.b.x = f.b.x + Math.sin(f.yaw) * d; b.b.z = f.b.z + Math.cos(f.yaw) * d; b.b.y = f.b.y; b.hp = 100; ff.camSet(f.yaw, -.1, 3.2); }, [d, yaw]);
       for (const [el, w] of [['storm', 'dhanush'], ['fire', 'dhanush'], ['wind', 'dhanush']]) {
         await page.evaluate(([el, w]) => window.ff.setEl(el, w), [el, w]); await place(9, 0); await step(.5);
         await page.keyboard.down('KeyJ'); await step(.1); await page.keyboard.up('KeyJ'); await step(.22); await shot(`fx-arrow-${el}`); await step(.8);
@@ -104,20 +104,37 @@ if (process.argv[1] && /[\\/]shot\.mjs$/.test(process.argv[1])) {
       const TAG = process.env.LOOK_TAG || 'look', ONLY = (process.env.LOOK_ONLY || '').split(',').filter(Boolean);
       await page.evaluate(() => { const b = window.ff.bots[0]; b.brain.update = () => {}; });
       const kits = await page.evaluate(async () => (await import('/js/weapons.js')).KIT), seen = new Set();
-      const orbit = (a, x = 3.1, y = 1.5, at = 1.1) => page.evaluate((o) => window.ff.camFree(o), a === null ? null : { a, x, y, at, fov: 42 });
+      await page.addStyleTag({ content: '#hud, #lobby, .hud, #title, #cine, #banner, #ann, [id^="hud"], [class*="hud"] { display: none !important }' });
+      const pin = () => page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; b.b.x = f.b.x + Math.sin(f.yaw) * 1.9; b.b.z = f.b.z + Math.cos(f.yaw) * 1.9; b.b.y = f.b.y; b.b.vx = b.b.vz = 0; b.hp = 100; });
+      const orbit = (a, x = 4.6, y = 1.7, at = 1.25) => page.evaluate((o) => window.ff.camFree(o), a === null ? null : { a, x, y, at, fov: 42 });
       for (const el of Object.keys(kits)) for (const w of kits[el]) {
         if (seen.has(el + w)) continue; seen.add(el + w); if (ONLY.length && !ONLY.includes(el + ':' + w)) continue;
         await page.evaluate(([el, w]) => window.ff.setEl(el, w), [el, w]);
-        await page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; f.respawn(ff.arena.spawns[0]); b.b.x = f.b.x + Math.sin(f.yaw) * 1.9; b.b.z = f.b.z + Math.cos(f.yaw) * 1.9; b.b.y = f.b.y; b.hp = 100; ff.camSet(f.yaw + Math.PI, -.12, 3.4); });
+        await page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; f.respawn(ff.arena.spawns[0]); b.b.x = f.b.x + Math.sin(f.yaw) * 1.9; b.b.z = f.b.z + Math.cos(f.yaw) * 1.9; b.b.y = f.b.y; b.hp = 100; ff.camSet(f.yaw, -.12, 3.4); });
         await orbit(null); await step(.7); await shot(`${TAG}-${el}-${w}-chase`);
         await orbit(.75); await step(.1); await shot(`${TAG}-${el}-${w}-idle`);
-        await page.keyboard.down('KeyJ'); await step(.07); await shot(`${TAG}-${el}-${w}-s1`); await step(.06); await shot(`${TAG}-${el}-${w}-s2`); await step(.07); await shot(`${TAG}-${el}-${w}-s3`);
+        await pin(); await page.keyboard.down('KeyJ'); await step(.07); await shot(`${TAG}-${el}-${w}-s1`); await pin(); await step(.06); await shot(`${TAG}-${el}-${w}-s2`); await pin(); await step(.07); await shot(`${TAG}-${el}-${w}-s3`);
         await page.keyboard.up('KeyJ'); await orbit(null); await step(.9);
+      }
+    },
+    // a string of blows with one weapon (LOOK_TAG, LOOK_ONLY=el:weapon): J tapped every 0.34 s, a frame every 0.085 s, from the orbit camera
+    combo: async ({ page, shot, step }) => {
+      const TAG = process.env.LOOK_TAG || 'combo', [el, w] = (process.env.LOOK_ONLY || 'fire:khanda').split(':'), TAPS = +process.env.LOOK_TAPS || 4;
+      await page.addStyleTag({ content: '#hud, #lobby, .hud, #title, #cine, #banner, #ann, [id^="hud"], [class*="hud"] { display: none !important }' });
+      await page.evaluate(() => { const b = window.ff.bots[0]; b.brain.update = () => {}; });
+      await page.evaluate(([el, w]) => window.ff.setEl(el, w), [el, w]);
+      await page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; f.respawn(ff.arena.spawns[0]); b.b.x = f.b.x + Math.sin(f.yaw) * 1.9; b.b.z = f.b.z + Math.cos(f.yaw) * 1.9; b.b.y = f.b.y; ff.camSet(f.yaw, -.12, 3.4); ff.camFree({ a: .75, x: 4.6, y: 1.7, at: 1.25, fov: 42 }); });
+      const pin = () => page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; b.b.x = f.b.x + Math.sin(f.yaw) * 1.9; b.b.z = f.b.z + Math.cos(f.yaw) * 1.9; b.b.y = f.b.y; b.b.vx = b.b.vz = 0; b.hp = 100; });
+      await pin(); await step(.3); await page.evaluate(() => window.ff.freeze(true));
+      const DT = +process.env.LOOK_DT || .085, per = Math.max(1, Math.round(.34 / DT)), frames = +process.env.LOOK_FRAMES || Math.round(TAPS * .34 / DT) + 2;
+      for (let i = 0; i < frames; i++) {
+        await pin(); if (i % per === 0 && i / per < TAPS) await page.keyboard.down('KeyJ');
+        await step(DT * .47); if (i % per === 0) await page.keyboard.up('KeyJ'); await pin(); await step(DT * .53); await shot(`${TAG}-${el}-${w}-c${String(i).padStart(2, '0')}`);
       }
     },
     // the kicks and a combo: a still bot 2 m ahead; frames at the contact of each blow
     kicks: async ({ page, shot, step }) => {
-      await page.evaluate(() => { window.ff.bots[0].brain.update = () => {}; const ff = window.ff, f = ff.me; f.respawn(ff.arena.spawns[0]); ff.camSet(f.yaw + Math.PI + .6, -.1, 3.4); });
+      await page.evaluate(() => { window.ff.bots[0].brain.update = () => {}; const ff = window.ff, f = ff.me; f.respawn(ff.arena.spawns[0]); ff.camSet(f.yaw + .6, -.1, 3.4); });
       const place = () => page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; b.b.x = f.b.x + Math.sin(f.yaw) * 1.9; b.b.z = f.b.z + Math.cos(f.yaw) * 1.9; b.b.y = f.b.y; b.hp = 100; b.b.vx = b.b.vz = 0; });
       const tap = async (key, hold = .06) => { await page.keyboard.down(key); await step(hold); await page.keyboard.up(key); };
       await step(.5); await place();
@@ -135,5 +152,5 @@ if (process.argv[1] && /[\\/]shot\.mjs$/.test(process.argv[1])) {
       console.log('PERF', JSON.stringify(r));
     },
   };
-  await run(S[name] || S.basic, name === 'lobby' ? { hash: 'dev', lobby: true } : (name === 'weapons' || name === 'kicks' || name === 'gallery' || name === 'hold' || name === 'fx' || name === 'look') ? { hash: 'dev&auto=fire&bots=1&skill=0&q=low' } : name === 'perf' ? { hash: 'dev&auto=fire&bots=fill6&skill=2&q=high' } : {});
+  await run(S[name] || S.basic, name === 'lobby' ? { hash: 'dev', lobby: true } : (name === 'weapons' || name === 'kicks' || name === 'gallery' || name === 'hold' || name === 'fx' || name === 'look' || name === 'combo') ? { hash: 'dev&auto=fire&bots=1&skill=0&q=low' } : name === 'perf' ? { hash: 'dev&auto=fire&bots=fill6&skill=2&q=high' } : {});
 }

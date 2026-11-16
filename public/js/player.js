@@ -6,7 +6,7 @@ import { moveBody, raycast, GRAVITY } from './physics.js';
 import * as ELS from './elements.js';
 import { newInput, rumble } from './input.js';
 import { createCombo } from './combo.js';
-import { validWeapon, timeMul, reachAdd, flurryMax, bowOf, REACH_MIN } from './weapons.js';
+import { validWeapon, timeMul, reachAdd, flurryMax, bowOf, REACH_MIN, swingOf, drawAct } from './weapons.js';
 import { comboWindowLeft, bufferFull } from './wmath.js';
 
 const { EL, powOf, chargeOf } = ELS;
@@ -130,7 +130,7 @@ export function attachController(ctx, f) {
   const blow = (k) => {
     const B = BLOWS[k], M = ELS.MELEE && ELS.MELEE[k], E = ELS.MELEE_EL && ELS.MELEE_EL[f.el], S = STAFF[f.el];
     const sig = k === 9 && kit.combo && kit.combo.sig;      // the Signature ender takes the deva's own act
-    const act = (sig && sig.act) || (E && E.acts && E.acts[k]) || (S && S[k]) || (M && M.act) || B.act;
+    const W0 = validWeapon(f.el, f.weapon), act = (W0 && swingOf(f.el, W0, k)) || (sig && sig.act) || (E && E.acts && E.acts[k]) || (S && S[k]) || (M && M.act) || B.act;      // an armed blow swings the weapon (weapons.js swingOf)
     let reach = Math.max(fin(M && M.reach, B.reach), k === 4 ? 0 : fin(E && E.reach, S ? 2.6 : 0));
     const W = validWeapon(f.el, f.weapon);
     if (W) reach = Math.max(REACH_MIN, reach + reachAdd(f.el, W, k));      // the weapon's reach and speed (weapons.js); no weapon = the legacy numbers
@@ -419,7 +419,7 @@ export function attachController(ctx, f) {
     if (a.self && a.self.type === 'blink') { pending = null; blink(a); return true; }
     if (a.self && a.self.type === 'dive') { pending = null; diveSlot = slot; startDive(a); }
     else if (a.self) { startSelf(a.self); if (pendT <= 0 || a.self.type === 'spin' || a.self.type === 'ride') release(); }      // a ride casts its ram as it sets off
-    else setAct(slot === 'primary' ? a.anim[strN] : a.anim, pendT);
+    else setAct((slot === 'primary' && drawAct(f.el, validWeapon(f.el, f.weapon))) || (slot === 'primary' ? a.anim[strN] : a.anim), pendT);      // a bow draws and looses
     return true;
   }
   function release() {

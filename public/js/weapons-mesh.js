@@ -9,7 +9,10 @@ function mats(THREE, glow) {
   let M = matCache.get(key); if (M) return M;
   const std = (color, metal, rough, extra = {}) => new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, ...extra });
   M = {
-    steel: std(0xeef2f8, .5, .3, { emissive: 0x1c2026 }), gold: std(0xf2c45a, .55, .35, { emissive: 0x2a1c04 }), wood: std(0x7a4e2c, 0, .7), iron: std(0x6a717e, .45, .42, { emissive: 0x14161a }), rope: std(0xc9a064, 0, .85),
+    // the scene is graded orange and the skin is saturated: a weapon must be brighter and cooler than that, so its steel, wood and gold carry their own light (emissive) and a low metalness
+    // (a metal with no environment map to reflect renders dark). Only `glow` takes the deva's colour.
+    steel: std(0xe4eaf4, .2, .32, { emissive: 0x7b8798, emissiveIntensity: .6 }), gold: std(0xffd45c, .3, .35, { emissive: 0x80591a, emissiveIntensity: .6 }), wood: std(0xc4955a, 0, .6, { emissive: 0x44301a, emissiveIntensity: .5 }),
+    iron: std(0x98a2b2, .3, .4, { emissive: 0x383d48, emissiveIntensity: .55 }), rope: std(0xe8cc90, 0, .85, { emissive: 0x4f3f20, emissiveIntensity: .5 }),
     glow: new THREE.MeshStandardMaterial({ color: glow, emissive: glow, emissiveIntensity: 1.6, metalness: 0, roughness: .5 }),
   };
   matCache.set(key, M);
@@ -38,17 +41,17 @@ const BUILD = {
   },
   khanda(THREE) {
     // the straight double-edged sword: a broad blade with a fuller, a basket-hilt cross guard and a pommel
-    const blade = flat(THREE, [[-.05, .17], [.05, .17], [.05, .78], [.075, .86], [.075, .99], [0, 1.06], [-.075, .99], [-.075, .86], [-.05, .78]], .022);
+    const blade = flat(THREE, [[-.075, .17], [.075, .17], [.075, .8], [.105, .9], [.105, 1.04], [0, 1.14], [-.105, 1.04], [-.105, .9], [-.075, .8]], .03);
     return { parts: [[cyl(THREE, .024, .024, -.14, .13), 'wood'], [new THREE.SphereGeometry(.04, 10, 8).translate(0, -.17, 0), 'gold'], [new THREE.BoxGeometry(.3, .045, .06).translate(0, .15, 0), 'gold'],
-      [new THREE.SphereGeometry(.035, 8, 6).translate(.15, .15, 0), 'gold'], [new THREE.SphereGeometry(.035, 8, 6).translate(-.15, .15, 0), 'gold'], [blade, 'steel'], [new THREE.BoxGeometry(.016, .62, .03).translate(0, .53, 0), 'glow']], len: 1.06 };
+      [new THREE.SphereGeometry(.035, 8, 6).translate(.15, .15, 0), 'gold'], [new THREE.SphereGeometry(.035, 8, 6).translate(-.15, .15, 0), 'gold'], [blade, 'steel'], [new THREE.BoxGeometry(.02, .7, .04).translate(0, .56, 0), 'glow']], len: 1.14 };
   },
   shamsher(THREE) {
     // a curved blade: the spine bends toward -Z (the cutting edge faces +Z), about 9 cm of sagitta over 0.85 m
     const n = 10, left = [], right = [];
-    for (let i = 0; i <= n; i++) { const u = i / n, y = .16 + u * .84, bend = -.09 * u * u, w = .046 * (1 - .5 * u * u); left.push([-w + bend, y]); right.push([w + bend, y]); }
+    for (let i = 0; i <= n; i++) { const u = i / n, y = .16 + u * .84, bend = -.09 * u * u, w = .062 * (1 - .5 * u * u); left.push([-w + bend, y]); right.push([w + bend, y]); }
     right[n] = [-.09, 1.04];      // the point
     const pts = [...right, ...left.reverse()];
-    const blade = flat(THREE, pts, .02);
+    const blade = flat(THREE, pts, .028);
     const guard = new THREE.TorusGeometry(.07, .012, 6, 14, Math.PI).rotateZ(Math.PI).translate(0, .15, .0);
     return { parts: [[cyl(THREE, .022, .022, -.12, .12), 'wood'], [new THREE.SphereGeometry(.036, 8, 6).translate(0, -.14, 0), 'gold'], [new THREE.BoxGeometry(.26, .034, .05).translate(0, .14, 0), 'gold'], [guard, 'gold'], [blade, 'steel'],
       [new THREE.BoxGeometry(.014, .6, .026).translate(-.02, .55, 0), 'glow']], len: 1.04 };
@@ -72,31 +75,50 @@ const BUILD = {
   },
   chakra(THREE) {
     // the disc stands in the plane of the shaft; the fist holds its lower rim
-    const parts = [[new THREE.TorusGeometry(.26, .026, 8, 32).translate(0, .26, 0), 'steel'], [new THREE.TorusGeometry(.19, .01, 6, 28).translate(0, .26, 0), 'gold'], [new THREE.TorusGeometry(.12, .012, 6, 22).translate(0, .26, 0), 'glow']];
-    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; parts.push([cone(THREE, .02, 0, .08, 4).rotateZ(a - Math.PI / 2).translate(Math.cos(a) * .285, .26 + Math.sin(a) * .285, 0), 'steel']); }
+    const parts = [[new THREE.TorusGeometry(.3, .034, 8, 32).translate(0, .3, 0), 'steel'], [new THREE.TorusGeometry(.22, .014, 6, 28).translate(0, .3, 0), 'gold'], [new THREE.TorusGeometry(.14, .016, 6, 22).translate(0, .3, 0), 'glow']];
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; parts.push([cone(THREE, .026, 0, .1, 4).rotateZ(a - Math.PI / 2).translate(Math.cos(a) * .335, .3 + Math.sin(a) * .335, 0), 'steel']); }
     parts.push([cyl(THREE, .02, .02, -.04, .04), 'gold']);
-    return { parts, len: .6 };
+    return { parts, len: .74 };
   },
   dhanush(THREE) {
     // the bow stands along the shaft, limbs curving toward +Z, the string a straight line behind the grip; a nocked arrow lies along the grip
-    const limb = (s) => tube(THREE, [[0, s * .04, 0], [0, s * .22, .05], [0, s * .42, .06], [0, s * .56, .02]], .024);
-    const string = cyl(THREE, .004, .004, -.56, .56, 4);
+    const limb = (s) => tube(THREE, [[0, s * .04, 0], [0, s * .22, .05], [0, s * .42, .06], [0, s * .56, .02]], .036);
+    const string = cyl(THREE, .008, .008, -.56, .56, 4);
     const arrow = new THREE.CylinderGeometry(.008, .008, .72, 6).rotateX(Math.PI / 2).translate(0, .02, .1);
     return { parts: [[cyl(THREE, .03, .03, -.08, .08), 'wood'], [limb(1), 'wood'], [limb(-1), 'wood'], [string, 'rope'], [arrow, 'wood'],
       [cone(THREE, .02, 0, .06, 6).rotateX(Math.PI / 2).translate(0, .02, .5), 'steel'], [new THREE.SphereGeometry(.02, 6, 6).translate(0, .57, .02), 'gold'], [new THREE.SphereGeometry(.02, 6, 6).translate(0, -.57, .02), 'gold'],
       [new THREE.SphereGeometry(.024, 8, 6).translate(0, 0, .02), 'glow']], len: .6 };
   },
+  vajra(THREE) {
+    // Indra's thunderbolt: a ribbed gold grip, and at each end four prongs that curve in to meet at a point; the glow runs up the middle spike
+    const parts = [[cyl(THREE, .04, .04, -.14, .14), 'gold'], [new THREE.SphereGeometry(.065, 12, 8), 'gold'], [new THREE.TorusGeometry(.05, .012, 6, 14).rotateX(Math.PI / 2).translate(0, .1, 0), 'steel'], [new THREE.TorusGeometry(.05, .012, 6, 14).rotateX(Math.PI / 2).translate(0, -.1, 0), 'steel']];
+    const ends = [[1, .56, .15], [-1, .34, .15]];
+    for (const [sg, L, y0] of ends) {
+      parts.push([cone(THREE, .05, y0 * sg, (y0 + .06) * sg, 8), 'gold']);
+      for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2, c = Math.cos(a), s2 = Math.sin(a); parts.push([tube(THREE, [[c * .09, sg * (y0 + .02), s2 * .09], [c * .12, sg * (y0 + L * .35), s2 * .12], [c * .08, sg * (y0 + L * .72), s2 * .08], [0, sg * (y0 + L), 0]], .016, 14, 6), 'steel']); }
+      parts.push([cone(THREE, .028, y0 * sg + sg * .02, sg * (y0 + L), 8).scale(1, 1, 1), 'glow']);
+    }
+    return { parts, len: .73 };
+  },
+  danda(THREE) {
+    // Yama's staff of judgment: a long iron shaft with gold bands, a skull-like head with two horns and a spike, a crimson ring of glow, a spiked heel
+    const horn = (s) => tube(THREE, [[s * .06, 1.4, 0], [s * .14, 1.46, 0], [s * .15, 1.56, 0], [s * .1, 1.64, 0]], .018, 12, 6);
+    return { parts: [[cyl(THREE, .03, .032, -.5, 1.3), 'iron'], [cyl(THREE, .045, .045, .7, .77), 'gold'], [cyl(THREE, .045, .045, 1.2, 1.27), 'gold'], [cyl(THREE, .045, .045, -.12, -.05), 'gold'],
+      [new THREE.SphereGeometry(.1, 14, 10).scale(1, 1.1, 1).translate(0, 1.4, 0), 'steel'], [horn(1), 'steel'], [horn(-1), 'steel'], [cone(THREE, .035, 1.5, 1.82, 8), 'steel'],
+      [new THREE.TorusGeometry(.075, .014, 6, 18).rotateX(Math.PI / 2).translate(0, 1.29, 0), 'glow'], [new THREE.SphereGeometry(.022, 6, 6).translate(.04, 1.42, .085), 'glow'], [new THREE.SphereGeometry(.022, 6, 6).translate(-.04, 1.42, .085), 'glow'],
+      [cone(THREE, .03, -.7, -.5, 6).rotateX(Math.PI), 'iron']], len: 1.82 };
+  },
   pasha(THREE) {
     // a short handle with the rope coiled round it, the free rope running out to a noose loop with a knot
-    const coil = []; for (let i = 0; i <= 30; i++) { const a = i / 30 * Math.PI * 6, r = .085 - i * .0006; coil.push([Math.cos(a) * r, -.06 + i * .0105, Math.sin(a) * r]); }
+    const coil = []; for (let i = 0; i <= 30; i++) { const a = i / 30 * Math.PI * 6, r = .1 - i * .0007; coil.push([Math.cos(a) * r, -.06 + i * .0105, Math.sin(a) * r]); }
     const run = [[.03, .26, 0], [.12, .42, 0], [.26, .52, 0], [.38, .5, 0]];
-    const loop = new THREE.TorusGeometry(.15, .017, 8, 24).translate(.52, .46, 0);
-    return { parts: [[cyl(THREE, .03, .03, -.16, .14), 'wood'], [tube(THREE, coil, .015, 44, 5), 'rope'], [tube(THREE, run, .015, 16, 5), 'rope'], [loop, 'rope'], [new THREE.SphereGeometry(.03, 8, 6).translate(0, -.18, 0), 'gold'],
-      [new THREE.SphereGeometry(.036, 8, 6).translate(.38, .5, 0), 'gold'], [new THREE.SphereGeometry(.028, 8, 6).translate(.66, .46, 0), 'glow']], len: .64 };
+    const loop = new THREE.TorusGeometry(.17, .025, 8, 24).translate(.55, .46, 0);
+    return { parts: [[cyl(THREE, .03, .03, -.16, .14), 'wood'], [tube(THREE, coil, .022, 44, 5), 'rope'], [tube(THREE, run, .022, 16, 5), 'rope'], [loop, 'rope'], [new THREE.SphereGeometry(.03, 8, 6).translate(0, -.18, 0), 'gold'],
+      [new THREE.SphereGeometry(.036, 8, 6).translate(.38, .5, 0), 'gold'], [new THREE.SphereGeometry(.028, 8, 6).translate(.72, .46, 0), 'glow']], len: .68 };
   },
 };
 
-// build the weapon `id` for a fighter whose element glows `glow` (hex); null for 'own' (the baked relic) or an unknown id. Returns { group, tip (Vector3, metres), len }
+// build the weapon `id` for a fighter whose element glows `glow` (hex); null for an unknown id. Returns { group, tip (Vector3, metres), len }
 export function buildWeapon(THREE, id, glow = 0xffffff) {
   const make = BUILD[id]; if (!make) return null;
   let C = cache.get(id);

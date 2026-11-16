@@ -168,6 +168,18 @@ export const ACTS = {
   staffL: { clip: 'Idle_Loop', loop: true, full: true, proc: 'staffL', H: .18, len: .55, strike: [0, 1], prop: true },
   staffR: { clip: 'Idle_Loop', loop: true, full: true, proc: 'staffR', H: .2, len: .55, strike: [0, 1], prop: true },
   staffSpin: { clip: 'Idle_Loop', loop: true, full: true, proc: 'staffSpin', H: .26, len: .7, strike: [0, 1], prop: true },
+  // round 8c (ROUND8 section 11): the swings of the chosen weapon (weapons.js swingOf picks one per blow), the held weapon is steered along P.g. Same timing rules as the other blows: H is the contact moment.
+  w_slashR: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_slashR', H: .2, len: .55, strike: [0, 1] },
+  w_slashL: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_slashL', H: .18, len: .55, strike: [0, 1] },
+  w_rise: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_rise', H: .2, len: .6, strike: [0, 1] },
+  w_smash: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_smash', H: .24, len: .7, strike: [0, 1] },
+  w_side: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_side', H: .26, len: .75, strike: [0, 1] },
+  w_thrust: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_thrust', H: .18, len: .6, strike: [0, 1] },
+  w_thrust2: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_thrust2', H: .2, len: .65, strike: [0, 1] },
+  w_spin: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_spin', H: .3, len: .7, strike: [0, 1] },
+  w_whip: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_whip', H: .28, len: .7, strike: [0, 1] },
+  w_flurry: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_flurry', fi: .05 },
+  w_draw: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_draw', H: .3, len: .65 },
   noose: { clip: 'Idle_Loop', loop: true, full: true, proc: 'noose', H: .3, len: .7, strike: [0, 0] },
   bow: { clip: 'Idle_Loop', loop: true, full: true, proc: 'bow', H: .3, len: .65 },
   drain: { clip: 'Idle_Loop', loop: true, full: false, proc: 'drain', fi: .12, fo: .2 },
@@ -644,6 +656,54 @@ export const PROC = {                                // exported for tools/test-
   finV(P, t, c) { finChor(P, t, c, CH.finV, FK[c.fk | 0] || 'fire'); },
   em_sign(P, t, c) { emChor(P, t, c, CH.em_sign[c.el] || CH.em_sign.fire, 'em_sign'); },
 };
+// ---- round 8c: the weapon swings. Hand paths [t, x, y, z] (x = his LEFT, so the right hand starts at negative x), the weapon's direction P.g (the blade or head leads: the mesh sweeps),
+// the torso twist, the step in. Arcs are kept to what the two-bone IK reaches (hand 0.65 to 0.95 of the arm's length from the shoulder); the heavy ones win their size from the torso.
+const WK = {
+  rise: { h: [0, -.22, 1.15, .35, .1, -.3, .8, .25, .2, -.06, 1.35, .8, .34, .1, 1.85, .5, .6, -.22, 1.15, .35],
+    g: [0, 0, .9, .4, .1, -.35, -.7, -.35, .2, 0, .45, .9, .34, .25, 1, -.1, .6, 0, .9, .4], sy: [0, 0, .1, .4, .2, -.15, .34, -.3, .6, 0], sp: [0, 0, .1, -.12, .22, .1, .6, 0] },
+  smash: { h: [0, -.22, 1.1, .3, .13, -.12, 2.0, -.15, .24, -.08, 1.1, .85, .38, -.08, .85, .8, .7, -.22, 1.1, .3],
+    g: [0, 0, .9, .4, .13, 0, .95, -.45, .24, 0, -.35, .95, .38, 0, -.85, .55, .7, 0, .9, .4], sy: [0, 0, .13, -.15, .24, .08, .7, 0], sp: [0, 0, .13, -.14, .24, .34, .42, .22, .7, 0] },
+  side: { h: [0, -.22, 1.1, .3, .14, -.55, 1.35, -.15, .26, 0, 1.3, .85, .44, .45, 1.25, .5, .75, -.22, 1.1, .3],
+    g: [0, 0, .9, .4, .14, -.95, .15, -.3, .26, .2, .05, 1, .44, .95, .1, .3, .75, 0, .9, .4], sy: [0, 0, .14, -.6, .26, .45, .44, .5, .75, 0], sp: [0, 0, .14, -.05, .26, .15, .75, 0] },
+  thrust: { h: [0, -.24, 1.1, .3, .1, -.3, 1.15, -.05, .18, -.14, 1.3, .95, .32, -.14, 1.3, .9, .6, -.24, 1.1, .3],
+    g: [0, 0, .9, .4, .1, .05, .25, .95, .18, 0, .1, 1, .32, 0, .1, 1, .6, 0, .9, .4], sy: [0, 0, .1, -.3, .18, .2, .32, .15, .6, 0] },
+  thrust2: { h: [0, -.24, 1.1, .3, .11, -.32, 1.3, -.05, .2, -.1, 1.55, .95, .34, -.1, 1.5, .9, .65, -.24, 1.1, .3],
+    g: [0, 0, .9, .4, .11, .05, .5, .85, .2, 0, .4, .92, .34, 0, .35, .93, .65, 0, .9, .4], sy: [0, 0, .11, -.35, .2, .25, .34, .2, .65, 0] },
+  whip: { h: [0, -.24, 1.1, .3, .14, -.3, 1.95, -.05, .28, -.12, 1.4, .9, .42, -.06, 1.0, .8, .7, -.24, 1.1, .3],
+    g: [0, 0, .9, .4, .14, .05, 1, -.3, .28, 0, .15, 1, .42, 0, -.7, .7, .7, 0, .9, .4], sy: [0, 0, .14, -.4, .28, .3, .7, 0] },
+  draw: { l: [0, .17, 1.4, .34, .14, .05, 1.45, .5, .3, 0, 1.5, .12, .36, .1, 1.45, .55, .65, .17, 1.4, .34], sy: [0, 0, .12, -.5, .45, -.5, .65, 0] },
+  oz: [0, 0, .1, -.04, .19, .42, .3, .4, .5, .1, .7, 0],
+};
+function wSwing(P, t, c, h, g, sy, sp, oz) {
+  const k = c.k; P.sy = val(t, sy); P.hyw = -P.sy * .6; if (sp) P.sp = val(t, sp); P.oz = val(t, oz || WK.oz) * k;
+  stance(P, k); limK(P, 1, 1, h, t, k, -.6, -1, -.3); gripK(P, 1, g, t); lunge(P);
+  if (c.two > .01) P.two = c.two; else guardL(P, k);      // a long weapon: the left hand joins on the shaft; else the fist stays up
+}
+Object.assign(PROC, {
+  w_slashR(P, t, c) { wSwing(P, t, c, K_.sRh, K_.sRg, K_.sRsy, null, K_.sOz); },
+  w_slashL(P, t, c) { wSwing(P, t, c, K_.sLh, K_.sLg, K_.sLsy, null, K_.sOz); },
+  w_rise(P, t, c) { const W = WK.rise; wSwing(P, t, c, W.h, W.g, W.sy, W.sp); },
+  w_smash(P, t, c) { const W = WK.smash; wSwing(P, t, c, W.h, W.g, W.sy, W.sp); },
+  w_side(P, t, c) { const W = WK.side; wSwing(P, t, c, W.h, W.g, W.sy, W.sp); },
+  w_thrust(P, t, c) { const W = WK.thrust; wSwing(P, t, c, W.h, W.g, W.sy, null); },
+  w_thrust2(P, t, c) { const W = WK.thrust2; wSwing(P, t, c, W.h, W.g, W.sy, null); },
+  w_whip(P, t, c) { const W = WK.whip; wSwing(P, t, c, W.h, W.g, W.sy, null); },
+  w_spin(P, t, c) {                                   // the weapon whirled once round him (the blade out level), coming in from the right to the front at H
+    const k = c.k, H = c.H || .3, r = .5, ph = t < H ? -2 * Math.PI * (1 - sm(t / H)) : Math.min(1.1, (t - H) * 4), sw = Math.sin(ph), cs = Math.cos(ph);
+    P.sy = ph * .3; P.hyw = -P.sy * .6; P.oz = val(t, WK.oz) * k * .6; stance(P, k);
+    lim(P, 1, 1, (-.15 + r * sw) * k, 1.25 * k, (.3 + r * cs * .9) * k, -.6, -1, -.3); lunge(P); grip(P, 1, sw, .12, cs);
+    if (c.two > .01) P.two = c.two * .8; else guardL(P, k);
+  },
+  w_flurry(P, t, c) {                                 // rapid cuts, left and right
+    const k = c.k, s = Math.sin(c.time * 22), q = Math.cos(c.time * 22); P.sy = s * .25; P.hyw = -P.sy * .6; P.oz = .25 * k; stance(P, k);
+    lim(P, 1, 1, (-.15 + s * .32) * k, (1.25 + q * .15) * k, .65 * k, -.6, -1, -.3); lunge(P); grip(P, 1, s * .8, .3 + q * .2, .9);
+    if (c.two > .01) P.two = c.two * .7; else guardL(P, k);
+  },
+  w_draw(P, t, c) {                                   // the bow held out in the right hand, the string drawn to the cheek by the left and loosed
+    const k = c.k, W = WK.draw; P.sy = val(t, W.sy); P.hyw = -P.sy * .85; stance(P, k);
+    lim(P, 1, 1, -.12 * k, 1.45 * k, .66 * k, -.6, -.4, -.3); grip(P, 1, 0, 1, .12); limK(P, 0, 1, W.l, t, k, .6, -1, -.3);
+  },
+});
 for (const n of ['breaker', 'launcher', 'smash1', 'smash2', 'flurry', 'airjab', 'airjab2', 'meteor', 'ramH', 'awaken']) PROC[n] = (P, t, c) => chor(P, t, c, CH[n]);
 for (const n of ['em_pranam', 'em_dhyana', 'em_shankha']) PROC[n] = (P, t, c) => emChor(P, t, c, CH[n], n);
 // the names elements.js uses: the ender as 'signature' (pose by the model's deva) or 'sig_<el>', the air blow as 'airstrike'
@@ -834,7 +894,7 @@ export async function createFighterModel(opts) {
     _gd.set(0, 0, 0); gripW = 0;
     for (let j = 0; j < 2; j++) {
       const L = lay[j], w = j ? wo : wc; if (!L.def || w <= 0) continue;
-      const P = L.P; clearPose(P); pc.H = actH(L.def, opts.el); pc.pin = L.pin; PROC[L.def.proc](P, L.tau, pc, L);
+      const P = L.P; clearPose(P); pc.H = actH(L.def, opts.el); pc.two = wTwo; pc.pin = L.pin; PROC[L.def.proc](P, L.tau, pc, L);
       P.rx = wrap(P.rx); P.ry = wrap(P.ry); P.rz = wrap(P.rz);
       for (const n of BL) FP[n] += P[n] * w; FP.piv += P.piv * w;
       _qr.setFromEuler(_e.set(P.rx, P.ry, P.rz, 'YXZ'));
@@ -967,7 +1027,7 @@ export async function createFighterModel(opts) {
   // wrath (ROUND4.md section 3): setRage(k) sets it; until then it follows s.st.rage (seconds of wrath left)
   let rageSet = -1, rageS = 0, rageT = 0;
   const thighs = [B('thigh_l'), B('thigh_r')], uarms = [B('upperarm_l'), B('upperarm_r')];
-  let wMesh = null, carry = look.prop ? look.prop.carry : null;
+  let wMesh = null, wTwo = 0, carry = look.prop ? look.prop.carry : null;
   let tipObj, lastAct = '', lastAt = 0, legYaw = 0, backward = false, lean = 0, facing = 0, first = true, flashT = 0, frozen = false, speedS = 0, airT = 0;
 
   const model = {
@@ -1107,14 +1167,15 @@ export async function createFighterModel(opts) {
     wGrip = { G, q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Ax, N)) };
   }
   if (jewels.prop && jewels.prop.hide) { const hide0 = jewels.prop.hide; jewels.prop.hide = function (on = true) { hide0.call(this, on || propOff); }; }      // a thrown relic coming back must not unhide it
+  const WSCALE = 1.3;      // the bodies are authored in true metres; at the game's camera distance a true-size weapon is a stick, so they are drawn 30% larger (reach and damage are the table's)
   model.setWeapon = (id) => {
     if (wMesh) { handR.remove(wMesh.group); wMesh = null; }
     const b = wGrip && id ? buildWeapon(THREE, id, (EL[opts.el] && EL[opts.el].glow) || look.halo || 0xffffff) : null;      // null: the baked relic (or no weapon)
     propOff = !!b; if (jewels.prop && jewels.prop.hide) jewels.prop.hide(false);
-    carry = b && WEAPONS[id] ? WEAPONS[id].carry : look.prop ? look.prop.carry : null;
+    carry = b && WEAPONS[id] ? WEAPONS[id].carry : look.prop ? look.prop.carry : null; wTwo = id && WEAPONS[id] && WEAPONS[id].two || 0;
     if (!b) return;
     handR.updateWorldMatrix(true, false); handR.getWorldScale(_v);      // the weapon is authored in metres: undo whatever scale the hand carries
-    b.group.scale.setScalar(1 / (_v.x || 1)); b.group.position.copy(wGrip.G); b.group.quaternion.copy(wGrip.q);
+    b.group.scale.setScalar(WSCALE / (_v.x || 1)); b.group.position.copy(wGrip.G); b.group.quaternion.copy(wGrip.q);
     handR.add(b.group); wMesh = b;
   };
   model.weaponMesh = () => wMesh;

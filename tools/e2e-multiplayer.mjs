@@ -50,6 +50,15 @@ try {
   await B.p.waitForTimeout(500);
   const hp = await B.p.evaluate(() => ff.me.hp), want = await B.p.evaluate(async () => Math.round((await import('/js/weapons.js')).effBlow('fire', 'khanda', 0).dmg));
   ok(want === 7 && hp <= 100 - want + .01 && hp >= 100 - want - 1.5, `B's own client took the khanda's damage (${want}) from A's blow: hp ${hp}`);
+  // the swing travels as an act name: A strikes with the real controller (the J key); B's page, which only gets A's state, sees A swing a weapon act (fighter.js w_*)
+  await B.p.evaluate((b) => { const f = ff.me; f.b.x = b.x; f.b.z = b.z + 1.8; f.b.y = b.y; f.b.vx = f.b.vz = 0; f.hp = 100; }, base);
+  await A.p.evaluate(() => { ff.look(0, 0); });      // the camera drives the facing: look along +z, at B
+  await A.p.waitForTimeout(200);
+  await A.p.keyboard.down('KeyJ');
+  const swingSeen = await B.p.evaluate(async (id) => { const seen = new Set(); for (let i = 0; i < 60; i++) { const f = ff.ctx.fighters.find((q) => q.id === id); if (f) seen.add(f.act); if ([...seen].some((a) => a.startsWith('w_'))) return [...seen]; await new Promise((r) => setTimeout(r, 15)); } return [...seen]; }, idA);
+  await A.p.keyboard.up('KeyJ');
+  ok(swingSeen.some((a) => a.startsWith('w_')), `B's page sees A swing a weapon act (acts seen: ${swingSeen.join(' ')})`);
+  await A.p.waitForTimeout(500);
   // a spell: A shoots a bolt (the cast is relayed by the server and only accepted from the owner of the caster); B's page must then simulate a shot of A's
   await B.p.evaluate((b) => { const f = ff.me; f.b.x = b.x + 5; f.b.z = b.z + 12; f.b.vx = f.b.vz = 0; }, base);      // out of the way
   await A.p.evaluate(() => { const f = ff.me; f.yaw = 0; ff.ctx.spells.cast(f, 'primary', { ox: f.b.x, oy: f.b.y + 1.4, oz: f.b.z, dx: 0, dy: 0, dz: 1, tx: f.b.x, ty: f.b.y + 1.4, tz: f.b.z + 10, pow: 2, n: 0 }); });
