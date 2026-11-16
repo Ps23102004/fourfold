@@ -2934,7 +2934,7 @@ export function createVfx(scene, ctx) {
     if (L >= 0 && L < 2 && weaponHeld(f)) L = 4;      // a hand blow with a weapon in it: the trail follows the weapon's tip
     if (L !== S.mLimb || at < S.mAt) { S.mt.tn = 0; S.mt2.tn = 0; }
     S.mLimb = L; S.mAt = at;
-    const on = L >= 0 && at < (L0 >= 0 ? (L === 4 ? 0.5 : 0.42) : comboWin(a)), kick = L >= 2, staff = L === 4;
+    const on = L >= 0 && (a === 'w_flurry' || at < (L0 >= 0 ? (L === 4 ? 0.5 : 0.42) : comboWin(a))), kick = L >= 2, staff = L === 4;
     const add = el === 'earth' ? 0 : el === 'water' ? 0.35 : el === 'shade' ? 0.45 : 1, ta = el === 'earth' ? 0.5 : el === 'water' ? 0.6 : 0.75, TC = el === 'water' ? WTRAIL : el === 'earth' ? DTRAIL : el === 'shade' ? SHADEL : C;
     if (on) {
       limbPos(f, L, _a); trailAdd(S.mt, _a.x, _a.y, _a.z, 0.04);

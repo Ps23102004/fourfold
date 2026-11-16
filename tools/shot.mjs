@@ -124,7 +124,7 @@ if (process.argv[1] && /[\\/]shot\.mjs$/.test(process.argv[1])) {
       await page.evaluate(() => { const b = window.ff.bots[0]; b.brain.update = () => {}; });
       await page.evaluate(([el, w]) => window.ff.setEl(el, w), [el, w]);
       await page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; f.respawn(ff.arena.spawns[0]); b.b.x = f.b.x + Math.sin(f.yaw) * 1.9; b.b.z = f.b.z + Math.cos(f.yaw) * 1.9; b.b.y = f.b.y; ff.camSet(f.yaw, -.12, 3.4); ff.camFree({ a: .75, x: 4.6, y: 1.7, at: 1.25, fov: 42 }); });
-      const pin = () => page.evaluate(() => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; b.b.x = f.b.x + Math.sin(f.yaw) * 1.9; b.b.z = f.b.z + Math.cos(f.yaw) * 1.9; b.b.y = f.b.y; b.b.vx = b.b.vz = 0; b.hp = 100; });
+      const DIST = +process.env.LOOK_DIST || 1.9, pin = () => page.evaluate((d) => { const ff = window.ff, f = ff.me, b = ff.bots[0].f; b.b.x = f.b.x + Math.sin(f.yaw) * d; b.b.z = f.b.z + Math.cos(f.yaw) * d; b.b.y = f.b.y; b.b.vx = b.b.vz = 0; b.hp = 100; }, DIST);
       await pin(); await step(.3); await page.evaluate(() => window.ff.freeze(true));
       const DT = +process.env.LOOK_DT || .085, per = Math.max(1, Math.round(.34 / DT)), frames = +process.env.LOOK_FRAMES || Math.round(TAPS * .34 / DT) + 2;
       for (let i = 0; i < frames; i++) {

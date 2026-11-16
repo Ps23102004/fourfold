@@ -1,7 +1,7 @@
 // Visibility-limited arena AI. The bot only writes the same input record a human controller uses.
 // All scratch state is captured once in createBot; update() allocates no objects or arrays.
 import { COMBOS, EL, FIN_HP, MELEE, MELEE_EL, shotStats } from './elements.js';
-import { reachOf, validWeapon } from './weapons.js';      // a bot reads its weapon's reach like the controller does (ROUND8)
+import { reachOf, validWeapon, SWING_ACTS } from './weapons.js';      // a bot reads its weapon's reach like the controller does (ROUND8)
 import { GRAVITY, raycast } from './physics.js';
 import { ballistic } from './spells.js';
 
@@ -31,6 +31,7 @@ for (let i = 0; i < COMBOS.length; i++) COMBO[COMBOS[i].id] = COMBOS[i];
 const STRIKE_ACT = Object.create(null);      // acts of a blow in progress: a new string waits for it
 for (let i = 0; i < MELEE.length; i++) STRIKE_ACT[MELEE[i].act] = 1;
 for (const el in EL) if (EL[el].combo && EL[el].combo.sig) STRIKE_ACT[EL[el].combo.sig.act] = 1;
+for (const a of SWING_ACTS) STRIKE_ACT[a] = 1;      // the weapon swings (fighter.js w_*) are blows too: a bot recognises a foe's swing and does not start a string over its own
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const angleDelta = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
@@ -89,7 +90,9 @@ export function createBot(ctx, f, skill) {
   let hasLos = false, distance = 99, closing = 0;
   let charging = false, chargeT = 0, primaryPlan = false;
   let palmPending = false, palmNext = true, palmWait = 0, palmPulse = 0, lungeT = 0;
-  let meleeT = 0, retreatT = 0, prevAct = '';
+  let meleeT = 0, retreatT = 0, prevAct = '', prevBlow = 0;
+  // the blow's own table act (jabL, jabR, upper...): an armed fighter's blows play weapon swings (w_*, fighter.js), the blow index is what the controller kept in f.blowK
+  const tabAct = () => (typeof f.act === 'string' && f.act.startsWith('w_') && MELEE[f.blowK] ? MELEE[f.blowK].act : f.act);
   let healStayT = 0, healX = 0, healZ = 0;
   let guardT = 0, evadeT = 0, evadeX = 0, evadeZ = 0;
   let dashPulseT = 0, jumpPulseT = 0;
@@ -1048,12 +1051,13 @@ export function createBot(ctx, f, skill) {
   }
 
   function updateMeleeState(dt) {
-    if (f.act !== prevAct) {
-      if (f.act === 'jabR' && skill > 0 && palmNext) { palmPending = true; palmNext = false; palmWait = 1.6; }
-      if (f.act === 'ppalm') meleeT = Math.max(meleeT, 1.2);
-      if (f.act === 'upper') { palmNext = true; retreatT = f.el === 'wind' ? 1 : .65; meleeT = 0; }
-      if (skill > 0 && !comboRow && !followStage && target && enemy(target) && f.b.onGround) chainEnder(f.act);
-      prevAct = f.act;
+    if (f.act !== prevAct || (typeof f.act === 'string' && f.act.startsWith('w_') && (f.blowN | 0) !== prevBlow)) {      // (two weapon swings of the same name in a row are two blows)
+      const ta = tabAct();
+      if (ta === 'jabR' && skill > 0 && palmNext) { palmPending = true; palmNext = false; palmWait = 1.6; }
+      if (ta === 'ppalm') meleeT = Math.max(meleeT, 1.2);
+      if (ta === 'upper') { palmNext = true; retreatT = f.el === 'wind' ? 1 : .65; meleeT = 0; }
+      if (skill > 0 && !comboRow && !followStage && target && enemy(target) && f.b.onGround) chainEnder(ta);
+      prevAct = f.act; prevBlow = f.blowN | 0;
     }
     if (meleeT > 0) meleeT -= dt;
     if (retreatT > 0) retreatT -= dt;
@@ -1164,7 +1168,7 @@ export function createBot(ctx, f, skill) {
     if (followT > 2.2 || !enemy(comboTarget) || lavaDanger || toppleDanger) { abortCombo(); return false; }
     target = comboTarget; observeTarget();
     if (comboRow) return false;
-    if (followStage === 1 && f.act === 'launcher' && f.at >= .18) {
+    if (followStage === 1 && tabAct() === 'launcher' && f.at >= .18) {
       inp.jump = true; jumpPulseT = .18; followStage = 2; return true;
     }
     if (followStage === 2 && !f.b.onGround && !target.b.onGround && distance <= 3.6) {

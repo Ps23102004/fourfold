@@ -205,3 +205,21 @@ Weapons, kicks, strike assist and the new strings are specified in `docs/ROUND8-
 (`K`, `LK`, `LLK`, `LLLK`, `KK`); acts `kfront ksweep kaxe kside` (the Roundhouse reuses `mkick`). Fighter records gain `weapon` (an id of the deva's kit or null),
 carried by `join`, `pick`, `joined`, `welcome` and the bots' snapshots; a blow's damage, push, reach and riders come from `weapons.js effBlow(el, weapon, k)`, read from the
 caster's own record on every client (a cast carries no weapon id). `begin('primary', 2, k)` with `k >= 16` costs no focus.
+
+## 13. Weapon swings (round 8c)
+
+An armed blow plays the weapon's swing instead of the deva's fist pose (`weapons.js swingOf`, poses `w_*` in `fighter.js`); the table below is the blow index k (MELEE) by weapon type. Kicks, the air blows (4, 13, 14), the Ram (15), the Signature (9, the deva's own choreography) and Yama's danda keep their acts. Timing, reach and damage are the weapon's numbers (section 12), not the swing's.
+
+| Type | Jab 0 | Cross 1 | Spin 2 | Finisher 3 | Lunge 5 | Smash 10 | D.Smash 11 | Flurry 12 |
+|---|---|---|---|---|---|---|---|---|
+| sword | w_slashR | w_slashL | w_spin | w_smash | w_thrust | w_slashR | w_smash | w_flurry |
+| sabre | w_slashR | w_slashL | w_spin | w_rise | w_thrust | w_slashR | w_slashL | w_flurry |
+| spear | w_thrust | w_thrust | w_spin | w_thrust2 | w_thrust2 | w_thrust | w_smash | w_flurry |
+| trident | w_thrust | w_slashL | w_spin | w_thrust2 | w_thrust2 | w_slashR | w_smash | w_flurry |
+| mace | w_side | w_slashL | w_smash | w_smash | w_smash | w_side | w_smash | w_flurry |
+| axe | w_slashR | w_slashL | w_side | w_smash | w_smash | w_slashR | w_smash | w_flurry |
+| discus | w_slashR | w_slashL | w_spin | w_spin | w_thrust | w_slashR | w_spin | w_flurry |
+| bow | w_slashR | w_slashL | w_spin | w_smash | w_thrust | w_slashR | w_smash | w_flurry |
+| noose | w_whip | w_slashR | w_spin | w_whip | w_whip | w_whip | w_whip | w_flurry |
+
+The bow's ranged Strike plays `w_draw` (draw to the cheek and loose). Also 6 Power Palm, 7 Breaker and 8 Launcher map to `w_side`/`w_slashL`/`w_rise` as `weapons.js` says.

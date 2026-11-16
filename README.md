@@ -164,7 +164,7 @@ Every deva carries one of two or three Hindu weapons, chosen on the deva screen 
 | Indra | Vajra, Indradhanush (the rainbow bow), Khanda |
 | Yama | Danda, Kaladanda (the mace), Pasha |
 
-Gada and Parashu are slow and break guards, Shamsher is the mash weapon (a ten-blow Flurry), Shakti and Pasha reach furthest, Chakra cuts all round on its finisher, the bow shoots stronger arrows and fights worse up close. Kicks are the foot's and are never changed by the weapon. Design and numbers: `docs/ROUND8-WEAPONS.md`.
+Gada and Parashu are slow and break guards, Shamsher is the mash weapon (a ten-blow Flurry), Shakti and Pasha reach furthest, Chakra cuts all round on its finisher, the bow shoots stronger arrows and fights worse up close. Each weapon is a separate object in the hand (bright steel, wood and gold; only a thin edge glows in the deva's colour) and is *swung*: Strike plays that weapon's own swing, and a string of blows uses different swings (the sword slashes forehand, backhand, spins and cleaves; the spear thrusts; the mace and axe chop and smash; the discus slashes and spins; the noose whips; the bow draws and looses at range and bashes up close). The swings change what you see, not the numbers. Kicks are the foot's and are never changed by the weapon. Design and numbers: `docs/ROUND8-WEAPONS.md`.
 
 ### Wrath
 

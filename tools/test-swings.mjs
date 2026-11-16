@@ -57,4 +57,14 @@ for (const a of SWING_ACTS) {
   ok(handsOf('earth', 'gada') > 0 && handsOf('fire', 'khanda') === 0 && handsOf('fire', 'shakti') > 0, 'long weapons are two-handed in a swing, swords one-handed');
   ok(timeMul('fire', 'khanda', 0) === WEAPONS.khanda.spd, 'blow time is still the weapon table\'s');
 }
+// 6. the Signature keeps the deva's own choreography (its VFX and contact times are keyed to it), whatever the weapon: the swing never replaces it
+{
+  const src = (await import('node:fs')).readFileSync(new URL('../public/js/player.js', import.meta.url), 'utf8');
+  ok(/act = \(sig && sig\.act\) \|\| \(W0 && swingOf\(/.test(src), 'player.js: the deva\'s Signature act comes before the weapon swing');
+  ok(/f\.blowK = k; f\.blowN/.test(src), 'player.js keeps which blow the act is, for the bots');
+}
+{
+  const bot = (await import('node:fs')).readFileSync(new URL('../public/js/bot.js', import.meta.url), 'utf8');
+  ok(/for \(const a of SWING_ACTS\) STRIKE_ACT\[a\] = 1/.test(bot) && /tabAct\(\)/.test(bot), 'bot.js: weapon swings count as strike acts and the bot reads the blow behind them');
+}
 console.log(`\nall swing checks passed (${n})`);

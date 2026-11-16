@@ -130,7 +130,7 @@ export function attachController(ctx, f) {
   const blow = (k) => {
     const B = BLOWS[k], M = ELS.MELEE && ELS.MELEE[k], E = ELS.MELEE_EL && ELS.MELEE_EL[f.el], S = STAFF[f.el];
     const sig = k === 9 && kit.combo && kit.combo.sig;      // the Signature ender takes the deva's own act
-    const W0 = validWeapon(f.el, f.weapon), act = (W0 && swingOf(f.el, W0, k)) || (sig && sig.act) || (E && E.acts && E.acts[k]) || (S && S[k]) || (M && M.act) || B.act;      // an armed blow swings the weapon (weapons.js swingOf)
+    const W0 = validWeapon(f.el, f.weapon), act = (sig && sig.act) || (W0 && swingOf(f.el, W0, k)) || (E && E.acts && E.acts[k]) || (S && S[k]) || (M && M.act) || B.act;      // an armed blow swings the weapon (weapons.js swingOf)
     let reach = Math.max(fin(M && M.reach, B.reach), k === 4 ? 0 : fin(E && E.reach, S ? 2.6 : 0));
     const W = validWeapon(f.el, f.weapon);
     if (W) reach = Math.max(REACH_MIN, reach + reachAdd(f.el, W, k));      // the weapon's reach and speed (weapons.js); no weapon = the legacy numbers
@@ -411,7 +411,7 @@ export function attachController(ctx, f) {
       const opener = (k === 0 || k === 10 || k === 16) && !f.bot;      // the first blow of a string steps in only from beyond its reach (strike assist); inside it, nothing changes
       if ((FOLLOW.has(k) || opener) && b.onGround && !(st.root > 0)) { const e = foe(B.reach + SLACK, .55), d = e ? Math.hypot(e.b.x - b.x, e.b.z - b.z) : 0; if (d > B.reach - (opener ? 0 : .5)) { const go = clamp(d - 1.2, 0, SLACK + 1); startSelf({ type: 'lunge', speed: 16, dur: go / 16, act: B.act }); f.wind = go / 16 + B.windup; return true; } }      // after him
       if (k === 4) { b.vy = Math.min(b.vy, -4); b.vx = fwdX() * 5; b.vz = fwdZ() * 5; }
-      setAct(B.act, B.windup); stepT = k === 4 ? 0 : .12;
+      setAct(B.act, B.windup); f.blowK = k; f.blowN = (f.blowN | 0) + 1; stepT = k === 4 ? 0 : .12;      // which blow this act is (bots read it: a weapon swing is not named after the blow)
       return true;
     }
     pendT = fin(a.windup); busyT = pendT + fin(a.recover);
