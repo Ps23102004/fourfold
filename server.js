@@ -10,6 +10,7 @@ const app = express();
 const server = http.createServer(app);
 
 const ELEMENTS = ["fire", "water", "earth", "wind", "storm", "shade"];
+import { validWeapon, defaultWeapon } from "./public/js/weapons.js";      // a weapon only ever belongs to its deva (docs/ROUND8-WEAPONS.md)
 const ARENAS = ["mandir", "swarga", "naraka", "kailash", "samudra"];        // public/js/arenas.js
 const MODES = ["auto", "trial", "duel", "ffa", "teams", "dm", "tdm"];
 const SEATS = 6;                                                            // six devas, six fighters (people + AI)
@@ -66,7 +67,7 @@ function recomputeHost(R) {
 function playersMap(R) {
   const out = {};
   for (const [id, p] of R.players) {
-    out[id] = { name: p.name, el: p.el, color: p.color, emblem: p.emblem, s: p.s, slot: p.slot };
+    out[id] = { name: p.name, el: p.el, color: p.color, weapon: p.weapon, emblem: p.emblem, s: p.s, slot: p.slot };
   }
   return out;
 }
@@ -94,12 +95,12 @@ io.on("connection", (socket) => {
     const t = ELEMENTS.includes(el) ? el : "fire";
     const used = new Set([...R.players.values()].map((p) => p.slot)); let slot = 0; while (used.has(slot)) slot++;      // 0..5, stable while connected
     const c = typeof color === "string" && /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#d9482b";
-    const p = { name: nm, el: t, color: c, emblem: null, s: null, slot, joinedAt: Date.now() };
+    const p = { name: nm, el: t, color: c, weapon: validWeapon(t, m && m.weapon) || defaultWeapon(t), emblem: null, s: null, slot, joinedAt: Date.now() };
     R.players.set(socket.id, p);
     const wasEmpty = R.players.size === 1;
     recomputeHost(R);
     socket.emit("welcome", { id: socket.id, host: R.hostId, room: R.match, arena: R.arena, cap: R.cap, code, now: Date.now(), players: playersMap(R) });
-    others().emit("joined", { id: socket.id, name: p.name, el: p.el, color: p.color, slot: p.slot });
+    others().emit("joined", { id: socket.id, name: p.name, el: p.el, color: p.color, weapon: p.weapon, slot: p.slot });
     if (wasEmpty) all().emit("host", { id: R.hostId });
   });
 
@@ -169,8 +170,9 @@ io.on("connection", (socket) => {
   socket.on("pick", (m) => {                      // change element or colour between rounds
     const p = R.players.get(socket.id); if (!p || !m) return;
     if (ELEMENTS.includes(m.el)) p.el = m.el;
+    p.weapon = validWeapon(p.el, m.weapon) || (validWeapon(p.el, p.weapon) ? p.weapon : defaultWeapon(p.el));      // keeps the old choice only while it still fits the deva
     if (typeof m.color === "string" && /^#[0-9a-fA-F]{6}$/.test(m.color)) p.color = m.color;
-    others().emit("pick", { id: socket.id, el: p.el, color: p.color });
+    others().emit("pick", { id: socket.id, el: p.el, color: p.color, weapon: p.weapon });
   });
 
   socket.on("clock", (cb) => { if (typeof cb === "function") cb(Date.now()); });      // clients measure their offset to the server clock

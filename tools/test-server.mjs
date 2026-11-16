@@ -54,6 +54,21 @@ try {
   A.emit('cap', { n: 2 }); await sleep(150);
   ok((await (await fetch(`http://127.0.0.1:${PORT}/room`)).json()).cap === 3, 'the room never shrinks below the people already in it');
 
+  // weapons (docs/ROUND8-WEAPONS.md): a weapon only ever belongs to its deva; the server is where an unknown or foreign id is turned into the default
+  {
+    const w = A.last('welcome').players, wj = C.last('joined');
+    ok(w[A.id] && w[A.id].weapon === 'shakti', 'a join without a weapon gets the deva\'s signature (Agni: shakti)');
+    A.emit('pick', { el: 'fire', color: '#d9482b', weapon: 'khanda' }); await sleep(120);
+    ok(B.last('pick') && B.last('pick').weapon === 'khanda' && B.last('pick').id === A.id, 'a pick with a weapon of the deva is relayed with it');
+    A.emit('pick', { el: 'fire', color: '#d9482b', weapon: 'gada' }); await sleep(120);
+    ok(B.last('pick').weapon === 'khanda', 'a weapon of another deva is refused: the old choice stays');
+    A.emit('pick', { el: 'fire', color: '#d9482b', weapon: '__proto__' }); A.emit('pick', { el: 'fire', color: '#d9482b', weapon: { x: 1 } }); await sleep(120);
+    ok(B.last('pick').weapon === 'khanda', 'garbage weapon ids are refused');
+    A.emit('pick', { el: 'water', color: '#d9482b', weapon: 'khanda' }); await sleep(120);
+    ok(B.last('pick').el === 'water' && B.last('pick').weapon === 'pasha', 'changing deva with a weapon that does not fit gives the new deva\'s signature');
+    A.emit('pick', { el: 'fire', color: '#d9482b', weapon: 'shakti' }); await sleep(120);
+  }
+
   // voice chat relay
   B.emit('rtc', { to: C.id, data: { k: 'hello' } }); await sleep(150);
   ok(C.count('rtc') === 1 && C.last('rtc').from === B.id && C.last('rtc').data.k === 'hello', 'a voice message reaches only the player it is for, with the sender id');

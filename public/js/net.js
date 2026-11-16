@@ -42,8 +42,8 @@ export const net = {
       for (const [pid, p] of Object.entries(players)) net.players.set(pid, p);
       net._emit('welcome');
     });
-    socket.on('joined', ({ id, name, el, color, slot }) => {
-      const player = { name, el, color, slot, emblem: null, s: null };
+    socket.on('joined', ({ id, name, el, color, slot, weapon }) => {
+      const player = { name, el, color, weapon: weapon || null, slot, emblem: null, s: null };
       net.players.set(id, player);
       net._emit('joined', id, player);
     });
@@ -56,7 +56,7 @@ export const net = {
       net._emit('state', id, s);
     });
     socket.on('ev', (ev) => net._emit('ev:' + ev.t, ev));
-    socket.on('pick', ({ id, el, color }) => { const p = net.players.get(id); if (p) { p.el = el; p.color = color; } net._emit('pick', id, el, color); });
+    socket.on('pick', ({ id, el, color, weapon }) => { const p = net.players.get(id); if (p) { p.el = el; p.color = color; p.weapon = weapon || null; } net._emit('pick', id, el, color, weapon || null); });
     socket.on('emblem', ({ id, data }) => {
       if (net.players.has(id)) net.players.get(id).emblem = data;
       net._emit('emblem', id, data);
@@ -77,8 +77,8 @@ export const net = {
     const fns = net.listeners.get(type);
     if (fns) fns.forEach(fn => fn(...args));
   },
-  join({ name, el, color }) {
-    net._socket.emit('join', { name, el, color });
+  join({ name, el, color, weapon }) {
+    net._socket.emit('join', { name, el, color, weapon });
   },
   sendState(s) {
     if (net.id) net._socket.emit('state', s);
@@ -90,7 +90,7 @@ export const net = {
   setArena(id, keep) { net._socket.emit('arena', { id, keep }); },      // host only (the server checks)
   setCap(n) { net._socket.emit('cap', { n }); },      // host only: room size 2..6
   rtc(to, data) { if (net.id) net._socket.emit('rtc', { to, data }); },      // voice chat signalling to one player
-  pick(el, color) { net._socket.emit('pick', { el, color }); const p = net.players.get(net.id); if (p) { p.el = el; p.color = color; } },
+  pick(el, color, weapon) { net._socket.emit('pick', { el, color, weapon }); const p = net.players.get(net.id); if (p) { p.el = el; p.color = color; p.weapon = weapon || null; } },
   sendEmblem(data) {
     net._socket.emit('emblem', { data });
     if (net.id && net.players.has(net.id)) net.players.get(net.id).emblem = data;

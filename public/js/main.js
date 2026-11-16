@@ -12,6 +12,7 @@ import { loadFighterAssets, createFighterModel } from './fighter.js';
 import { ARENAS, arenaById } from './arenas.js';
 import { createCine } from './cine.js';
 import { createLotus } from './lotus.js';
+import { validWeapon, defaultWeapon, kitOf, infoOf } from './weapons.js';
 import { cleanRules } from './rules.js';
 import { MELEE } from './elements.js';
 
@@ -116,7 +117,7 @@ const texLoader = new THREE.TextureLoader();
 const emblemTex = (data) => { if (!data || typeof data !== 'string' || !data.startsWith('data:image/')) return null; const t = texLoader.load(data); t.colorSpace = THREE.SRGBColorSpace; return t; };
 async function giveModel(f) {
   const el = f.el, tok = f.modelTok = (f.modelTok || 0) + 1;
-  const m = await createFighterModel({ el, color: f.color, emblem: f.emblemTex || null, quality: pipe.tier === 'low' ? 'low' : 'high' });      // weak machines: no outline, cloth or living parts
+  const m = await createFighterModel({ el, color: f.color, weapon: f.weapon, emblem: f.emblemTex || null, quality: pipe.tier === 'low' ? 'low' : 'high' });      // weak machines: no outline, cloth or living parts
   // its shaders compile in the background before it is shown (else the first frame with it froze compiling them)
   if (tok === f.modelTok && ctx.fighters.includes(f)) await pipe.precompile(m.group).catch(() => {});
   if (tok !== f.modelTok || f.el !== el || !ctx.fighters.includes(f)) { m.dispose(); return; }      // changed again or left while loading
@@ -165,7 +166,7 @@ function setBots(n, skill = 1) {
   while (bots.length < n) {
     const used = new Set(ctx.fighters.map((q) => q.el)), free = ELEMENTS.filter((e) => !used.has(e)), el = free[Math.random() * free.length | 0] || ELEMENTS[0];      // any deva nobody plays yet, so all six turn up
     let i = 0; while (ctx.fighters.some((q) => q.id === 'bot' + i)) i++;      // first free id: a removed bot leaves a hole
-    const f = addFighter({ id: 'bot' + i, num: 6 + i, name: (names[el] || EL[el].name) + ' (bot)', el, bot: true }, true);
+    const kit = kitOf(el), f = addFighter({ id: 'bot' + i, num: 6 + i, name: (names[el] || EL[el].name) + ' (bot)', el, bot: true, weapon: kit[Math.random() * kit.length | 0] || null }, true);      // a bot carries any weapon of its deva (the sim keeps none: the tuned levels)
     const sp = arena.spawns[(i * 2 + 1) % arena.spawns.length]; f.respawn(sp);      // the odd spawns: people stand on the even ones
     bots.push({ f, brain: botM ? botM.createBot(ctx, f, skill) : simpleBrain(f, skill), skill });
   }
@@ -241,7 +242,7 @@ function tickRemote(f, dt) {
 // ---- network
 net.on('welcome', () => {
   for (const [id, p] of net.players) {
-    const f = addFighter({ id, num: p.slot | 0, name: p.name, el: p.el, color: p.color }, id === net.id);
+    const f = addFighter({ id, num: p.slot | 0, name: p.name, el: p.el, color: p.color, weapon: p.weapon }, id === net.id);
     if (p.emblem) setEmblem(f, p.emblem);
     if (id !== net.id && p.s) applySnap(f, p.s);
   }
@@ -256,7 +257,7 @@ net.on('welcome', () => {
   if (ra && ra !== wantArena && !devArena) moveTo(ra, keep);
 });
 net.on('joined', (id, p) => {
-  addFighter({ id, num: p.slot | 0, name: p.name, el: p.el, color: p.color }, false); hud.feed(String(p.name) + ' entered the court');
+  addFighter({ id, num: p.slot | 0, name: p.name, el: p.el, color: p.color, weapon: p.weapon }, false); hud.feed(String(p.name) + ' entered the court');
   if (net.isHost()) { setBots(botWant, botSkill); setTimeout(() => { ctx.spells && ctx.spells.syncFor && ctx.spells.syncFor(id); ctx.match && ctx.match.sync && ctx.match.sync(id); lotus.syncFor(id); }, 500); }
 });
 net.on('left', (id) => { const f = ctx.fighters.find((q) => q.id === id); if (f) hud.feed(f.name + ' left'); removeFighter(id); for (const q of [...ctx.fighters]) if (q.bot && !q.local && q.owner === id) removeFighter(q.id); if (net.isHost()) setBots(botWant, botSkill); });
@@ -267,9 +268,10 @@ net.on('state', (id, s) => {
     for (const bs of s.bots.slice(0, 5)) {
       if (!bs || typeof bs.id !== 'string' || !/^bot[0-4]$/.test(bs.id)) continue; seen.add(bs.id);
       let f2 = ctx.fighters.find((q) => q.id === bs.id);
-      if (!f2) { f2 = addFighter({ id: bs.id, num: 6 + +bs.id[3], name: String(bs.name || 'Bot').slice(0, 20), el: bs.el, bot: true }, false); f2.owner = id; }
+      if (!f2) { f2 = addFighter({ id: bs.id, num: 6 + +bs.id[3], name: String(bs.name || 'Bot').slice(0, 20), el: bs.el, bot: true, weapon: bs.w }, false); f2.owner = id; }
       else if (f2.local) continue;
-      if (f2.el !== bs.el && EL[bs.el]) { f2.el = bs.el; giveModel(f2); }
+      if (f2.el !== bs.el && EL[bs.el]) { f2.el = bs.el; f2.weapon = validWeapon(bs.el, bs.w); giveModel(f2); }
+      else if (f2.weapon !== validWeapon(f2.el, bs.w)) { f2.weapon = validWeapon(f2.el, bs.w); if (f2.model && f2.model.setWeapon) f2.model.setWeapon(f2.weapon); }
       applySnap(f2, bs);
     }
     for (const q of [...ctx.fighters]) if (q.bot && !q.local && !seen.has(q.id)) removeFighter(q.id);
@@ -296,7 +298,12 @@ net.on('host', () => {
   }
   refreshHost();
 });
-net.on('pick', (id, el, color) => { const f = ctx.fighters.find((q) => q.id === id); if (f && EL[el]) { f.el = el; f.color = color; giveModel(f); } });
+net.on('pick', (id, el, color, weapon) => {
+  const f = ctx.fighters.find((q) => q.id === id); if (!f || !EL[el]) return;
+  const w = validWeapon(el, weapon) || defaultWeapon(el), same = f.el === el;
+  f.el = el; f.color = color; f.weapon = w;      // the caster's own record is what every client reads a blow's weapon from (spells.js doMelee)
+  if (same && f.model && f.model.setWeapon) f.model.setWeapon(w); else giveModel(f);
+});
 net.on('emblem', (id, data) => { const f = ctx.fighters.find((q) => q.id === id); if (f) setEmblem(f, data); });
 net.on('full', () => { if (!lobbyOn) showLobby(); hud.lobbyMsg ? hud.lobbyMsg('The court is full (' + (net.cap || 6) + ' fighters). Ask the host to make room, or try again in a moment.') : 0; });
 net.on('arena', (id, keep) => moveTo(id, keep));
@@ -306,7 +313,7 @@ net.on('reconnect', () => {
   if (moving || !ctx.me) return;
   moving = true; net.setRoom = () => {};
   const set = ctx.match && ctx.match.state && ctx.match.state.settings, me = ctx.me;
-  store('ff.rejoin', { t: Date.now(), arena: wantArena, keep: keepOf({ ...set, bots: botWant, skill: botSkill, finishers: !set || set.finishers !== false }), name: me.name, el: me.el, color: me.color, emblem: myEmblem });
+  store('ff.rejoin', { t: Date.now(), arena: wantArena, keep: keepOf({ ...set, bots: botWant, skill: botSkill, finishers: !set || set.finishers !== false }), name: me.name, el: me.el, color: me.color, weapon: me.weapon, emblem: myEmblem });
   hud.card && hud.card('Reconnecting', 'Back into the court in a moment', 2);
   setTimeout(() => location.reload(), 300);
 });
@@ -361,19 +368,28 @@ function moveTo(id, keep) {
   moving = true;
   net.setRoom = () => {};      // the old arena's match must not reach the server after it cleared the room (the reload starts in warm-up)
   const me = ctx.me;
-  store('ff.rejoin', { t: Date.now(), arena: id, keep: keepOf(keep), ...(me ? { name: me.name, el: me.el, color: me.color, emblem: myEmblem } : {}) });
+  store('ff.rejoin', { t: Date.now(), arena: id, keep: keepOf(keep), ...(me ? { name: me.name, el: me.el, color: me.color, weapon: me.weapon, emblem: myEmblem } : {}) });
   hud.card && hud.card(arenaById(id).name, 'The host moved the fight', 2);
   setTimeout(() => { if (devArena) location.hash = HASH.replace(/arena=[^&]*/, 'arena=' + id); location.reload(); }, 300);      // a moment for the host's message to leave
 }
 
 // ---- lobby
-let playing = false, myEmblem = null, preview = null, previewEl = '', previewBusy = false, choice = { el: hv('auto', 'fire'), color: null };
-async function setPreview(el, color) {
-  choice.el = EL[el] ? el : 'fire'; choice.color = color || null;
+let playing = false, myEmblem = null, preview = null, previewEl = '', previewBusy = false, choice = { el: hv('auto', 'fire'), color: null, weapon: null };
+async function setPreview(el, color, weapon) {
+  choice.el = EL[el] ? el : 'fire'; choice.color = color || null; choice.weapon = validWeapon(choice.el, weapon) || defaultWeapon(choice.el);
   if (previewBusy) return; previewBusy = true;
   while (previewEl !== choice.el) { const want = choice.el, m = await createFighterModel({ el: want, color: choice.color }); if (preview) preview.dispose(); preview = m; previewEl = want; if (!playing) scene.add(m.group); else m.dispose(); }
-  if (preview) preview.setColor(choice.color);
+  if (preview) { preview.setColor(choice.color); if (preview.setWeapon) preview.setWeapon(choice.weapon); }
   previewBusy = false;
+}
+// B in the warm-up: the next weapon of my deva; everyone is told (net.pick), and only here (a swap never races a fight: ROUND8 section 9)
+function cycleWeapon() {
+  const me = ctx.me; if (!me) return;
+  const kit = kitOf(me.el); if (kit.length < 2) return;
+  const w = kit[(Math.max(0, kit.indexOf(me.weapon)) + 1) % kit.length];
+  me.weapon = w; if (me.model && me.model.setWeapon) me.model.setWeapon(w);
+  net.pick(me.el, me.color, w);
+  const info = infoOf(me.el, w); hud.toast && hud.toast(info ? info.name + ': ' + info.desc : w, 2);
 }
 function refreshHost() { if (playing && hud.showHost) hud.showHost(hostPanel && net.isHost() && (!ctx.match || !ctx.match.state || ctx.match.state.phase === 'warmup'), (settings) => { hostPanel = false; ctx.match && ctx.match.start(settings); refreshHost(); }); }
 let hostPanel = false;      // H (or the menu) opens the host's match settings; the mouse is freed while it is open
@@ -389,14 +405,14 @@ let lobbyOn = false;
 function showLobby() {
   lobbyOn = true;
   if (hud.showLobby) try { hud.showLobby({
-    onPick: (el, color) => setPreview(el, color),
-    onJoin: ({ name, el, color, emblem }) => { myEmblem = emblem || null; choice.el = EL[el] ? el : 'fire'; sfx.init && sfx.init(); net.join({ name, el: choice.el, color: color || EL[choice.el].color }); },
+    onPick: (el, color, weapon) => setPreview(el, color, weapon),
+    onJoin: ({ name, el, color, emblem, weapon }) => { myEmblem = emblem || null; choice.el = EL[el] ? el : 'fire'; choice.weapon = validWeapon(choice.el, weapon) || defaultWeapon(choice.el); sfx.init && sfx.init(); net.join({ name, el: choice.el, color: color || EL[choice.el].color, weapon: choice.weapon }); },
   }); } catch (e) { console.error('[fourfold] the lobby failed to open', e); }      // a broken lobby must not stop the game loop
 }
 const rejoining = !!(rejoin && typeof rejoin.name === 'string');
 if (rejoining) {      // back from an arena change: the same name, deva, colour and emblem, straight into the court
   choice.el = EL[rejoin.el] ? rejoin.el : 'fire'; myEmblem = typeof rejoin.emblem === 'string' ? rejoin.emblem : null;
-  net.join({ name: rejoin.name, el: choice.el, color: typeof rejoin.color === 'string' ? rejoin.color : EL[choice.el].color });
+  net.join({ name: rejoin.name, el: choice.el, color: typeof rejoin.color === 'string' ? rejoin.color : EL[choice.el].color, weapon: validWeapon(choice.el, rejoin.weapon) || defaultWeapon(choice.el) });
 } else showLobby();
 setPreview(choice.el, null);
 if (DEV && hv('auto') && !rejoining) setTimeout(() => net.join({ name: 'Dev', el: hv('auto'), color: EL[hv('auto')] ? EL[hv('auto')].color : '#ffffff' }), 400);
@@ -502,6 +518,7 @@ const frame = () => {
   if (playing && me) {
     if (pressed.Escape && hud.moves && hud.moves.isOpen && hud.moves.isOpen()) hud.moves(false);      // Esc closes the move list before it opens the menu
     else if (pressed.Escape && typeof hud.menu === 'function') { const open = !hud.menu.isOpen(); hud.menu(open); if (open) document.exitPointerLock && document.exitPointerLock(); }
+    if (pressed.KeyB && ctx.me && ctx.match && ctx.match.state && ctx.match.state.phase === 'warmup') cycleWeapon();      // the warm-up: try each weapon on a bot
     if (pressed.KeyH && net.isHost()) { hostPanel = !hostPanel; if (hostPanel) document.exitPointerLock && document.exitPointerLock(); refreshHost(); }
     if (me.alive) me.respawnIn = undefined;
     if (hud.scoreboard) hud.scoreboard(!!keys.Tab);
@@ -548,7 +565,7 @@ const frame = () => {
     }
     if (voice) voice.update(dt);
     hud.update && hud.update(dt);
-    if ((sendT -= dt) <= 0) { sendT = .05; const s = snap(me); if (bots.length) s.bots = bots.map((b) => ({ id: b.f.id, el: b.f.el, name: b.f.name, ...snap(b.f) })); net.sendState(s); }
+    if ((sendT -= dt) <= 0) { sendT = .05; const s = snap(me); if (bots.length) s.bots = bots.map((b) => ({ id: b.f.id, el: b.f.el, w: b.f.weapon, name: b.f.name, ...snap(b.f) })); net.sendState(s); }
   } else { camera(dt, raw); arena.update && arena.update(dt, time); }      // the front screens read the pad themselves (hud.js)
   fx.update(dt);
   if (!skipDraw) pipe.render();

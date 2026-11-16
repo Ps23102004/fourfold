@@ -6,14 +6,14 @@ import { EL, MELEE, MELEE_EL } from './elements.js';
 
 // dmg / spd: damage and blow time x. reach: metres added. arc: cone degrees (null = the blow's own). kb: push x. guard: seconds of guard break
 // per blow on a guarding foe. fin: riders on a finisher blow (the 4th chain blow, the Signature, the power palm, Axe Kick): stun / down / root
-// seconds, pull = a negative push added (m/s), arc = a replacement cone. flurry: max blows of the mash Flurry. min: closest a blow can land (noose).
+// seconds, pull = the foe is dragged toward the wielder at this speed (m/s) instead of pushed, arc = a replacement cone. flurry: max blows of the mash Flurry. min: closest a blow can land (noose).
 // bow: the ranged string (Strike with no foe in reach): dmg x, cd x, speed x. trail: swing trail width (m) and length (m); w8: weight class
 // 1 light .. 3 heavy (hit-stop, shake, sound); sfx: sound family; mesh: builder key in weapons-mesh.js ('own' = the deva's own baked prop).
 export const WEAPONS = {
   shakti:   { name: 'Shakti', hindi: 'शक्ति', type: 'spear', desc: 'The spear of Agni: long, narrow thrusts. Reach is its edge.', dmg: 1, spd: 1, reach: .7, arc: 55, kb: 1.1, guard: 0, fin: {}, flurry: 8, trail: { w: .05, len: 1.5 }, w8: 2, sfx: 'pierce', mesh: 'shakti' },
   khanda:   { name: 'Khanda', hindi: 'खंडा', type: 'sword', desc: 'The straight double-edged sword: fast and even.', dmg: .9, spd: .9, reach: .2, arc: 75, kb: .9, guard: 0, fin: {}, flurry: 8, trail: { w: .1, len: 1.1 }, w8: 1, sfx: 'blade', mesh: 'khanda' },
   dhanush:  { name: 'Dhanush-baan', hindi: 'धनुष', type: 'bow', desc: 'Bow and arrows: arrows from afar, a bow-bash up close.', dmg: .75, spd: .8, reach: -.1, arc: 70, kb: .8, guard: 0, fin: {}, flurry: 8, bow: { dmg: 1.25, cd: 1.15, speed: 1.2 }, trail: { w: .06, len: .9 }, w8: 1, sfx: 'bow', mesh: 'dhanush' },
-  pasha:    { name: 'Pasha', hindi: 'पाश', type: 'noose', desc: 'The noose of Varuna: a whip with reach that snares and drags.', dmg: .9, spd: .92, reach: 1, arc: 40, kb: .8, guard: 0, fin: { root: .5, pull: -9 }, flurry: 8, min: .6, trail: { w: .04, len: 2.4 }, w8: 1, sfx: 'whip', mesh: 'pasha' },
+  pasha:    { name: 'Pasha', hindi: 'पाश', type: 'noose', desc: 'The noose of Varuna: a whip with reach that snares and drags.', dmg: .9, spd: .92, reach: 1, arc: 40, kb: .8, guard: 0, fin: { root: .5, pull: 2.5 }, flurry: 8, min: .6, trail: { w: .04, len: 2.4 }, w8: 1, sfx: 'whip', mesh: 'pasha' },
   shamsher: { name: 'Shamsher', hindi: 'शमशीर', type: 'sabre', desc: 'The curved talwar: very fast, made for mashing.', dmg: .8, spd: .8, reach: .1, arc: 85, kb: .85, guard: 0, fin: {}, flurry: 10, trail: { w: .12, len: 1.2 }, w8: 1, sfx: 'blade', mesh: 'shamsher' },
   trishul:  { name: 'Trishul', hindi: 'त्रिशूल', type: 'trident', desc: 'The trident: good reach, and the finisher stuns.', dmg: 1.1, spd: 1.12, reach: .5, arc: 60, kb: 1, guard: 0, fin: { stun: .4 }, flurry: 8, trail: { w: .08, len: 1.4 }, w8: 2, sfx: 'pierce', mesh: 'trishul' },
   gada:     { name: 'Gada', hindi: 'गदा', type: 'mace', desc: 'The mace: slow and heavy, breaks guards, the finisher stuns.', dmg: 1.3, spd: 1.3, reach: .1, arc: 80, kb: 1.5, guard: .2, fin: { stun: .5 }, flurry: 8, trail: { w: .18, len: 1.0 }, w8: 3, sfx: 'blunt', mesh: 'gada' },
@@ -65,6 +65,9 @@ export function reachOf(el, id, k) {
   return Math.max(REACH_MIN, base + W.reach);
 }
 
+// metres the weapon adds to blow k's reach (none for a kick)
+export const reachAdd = (el, id, k) => (isKick(k) ? 0 : rec(el, id).reach);
+
 // Blow time x for the weapon (windup and recovery are multiplied by this); kicks and the air blows are not weapon blows.
 export const timeMul = (el, id, k) => (isKick(k) || (MELEE[k] && MELEE[k].air) ? 1 : rec(el, id).spd);
 
@@ -83,7 +86,7 @@ export function effBlow(el, id, k) {
     if (f.stun) out.stun = f.stun;
     if (f.down) out.down = Math.max(out.down, f.down);
     if (f.root) out.root = f.root;
-    if (f.pull) out.kb += f.pull;
+    if (f.pull) out.kb = -f.pull;      // dragged in, not thrown past the wielder
     if (f.arc) out.arc = f.arc;
   }
   if (W.guard && !M.kick) out.guard = Math.max(out.guard, W.guard);

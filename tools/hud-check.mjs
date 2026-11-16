@@ -51,6 +51,7 @@ class El {
   get firstChild() { return this.children[0] || null; }
   get parentElement() { return null; }
   appendChild(c) { this.children.push(c); return c; }
+  removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); return c; }
   insertBefore(c, ref) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); const j = ref ? this.children.indexOf(ref) : -1; j >= 0 ? this.children.splice(j, 0, c) : this.children.push(c); return c; }
   querySelector(sel) { const q = this._q || (this._q = {}); return q[sel] || (q[sel] = new El(null)); }
   querySelectorAll(sel) {

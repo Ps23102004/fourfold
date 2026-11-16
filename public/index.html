@@ -193,6 +193,17 @@ kbd svg { width: .7em; height: .95em; }
 .chosen .ep { margin-top: .55rem; font: italic 1.04rem/1.3 var(--serif); color: var(--ivory); }
 .chosen .tg { margin-top: .5rem; font: .8rem/1.45 var(--sans); color: var(--mute); }
 #lobby-prev-t { color: color-mix(in srgb, var(--el) 45%, var(--gold)); }
+#lobby-weapons-box { margin-top: .9rem; }
+#lobby-weapons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin-top: .45rem; }
+.wcard { text-align: left; background: rgba(255, 255, 255, .04); border: 1px solid rgba(242, 232, 210, .18); color: var(--ivory); padding: .5rem .55rem .55rem; cursor: pointer; font: inherit; }
+.wcard:hover, .wcard:focus-visible { border-color: var(--gold); outline: none; }
+.wcard.sel { border-color: var(--el, var(--gold)); background: color-mix(in srgb, var(--el, #d9b56c) 14%, rgba(255, 255, 255, .03)); box-shadow: 0 0 16px color-mix(in srgb, var(--el, #d9b56c) 25%, transparent); }
+.wcard .wn { display: block; font: 600 .8rem/1.1 var(--sans); letter-spacing: .04em; }
+.wcard .wh { display: block; font: italic .72rem/1.2 var(--serif); color: var(--mute); margin-bottom: .35rem; }
+.wcard .wb { display: grid; grid-template-columns: 2.1rem 1fr; align-items: center; gap: .35rem; font: 600 .5rem/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin-top: .22rem; }
+.wcard .wb i { display: block; height: 4px; background: rgba(242, 232, 210, .12); position: relative; }
+.wcard .wb i::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--v, 50%); background: color-mix(in srgb, var(--el, #d9b56c) 70%, var(--gold)); }
+#lobby-weapon-desc { margin: .5rem 0 0; font: .8rem/1.4 var(--sans); color: var(--mute); min-height: 2.2em; }
 #lobby-slots { list-style: none; margin: .45rem 0 0; padding: 0; }
 #lobby-slots li { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: baseline; gap: .6rem; padding: .3rem 0; font: .86rem/1.3 var(--sans); color: var(--ivory); }
 #lobby-slots li b { font: 600 .55rem/1 var(--sans); letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
@@ -778,6 +789,11 @@ html.rejoin #lobby { display: none; }
           <div class="pw">
             <div class="mvh"><span class="scr-sub" id="lobby-prev-t">Powers</span><button class="lk" type="button" id="lobby-moves">All moves <kbd>M</kbd><span class="gp">&#x25A1;</span></button></div>
             <ul id="lobby-slots"><li data-slot="primary"><b>Strike</b><span>&ndash;</span></li><li data-slot="heavy"><b>Heavy</b><span>&ndash;</span></li><li data-slot="shape"><b>Shape</b><span>&ndash;</span></li><li data-slot="move"><b>Move</b><span>&ndash;</span></li><li data-slot="special"><b>Special</b><span>&ndash;</span></li><li data-slot="ult"><b>Ultimate</b><span>&ndash;</span></li></ul>
+          </div>
+          <div class="pw" id="lobby-weapons-box">
+            <div class="mvh"><span class="scr-sub" id="lobby-weapons-t">Weapon</span><span class="note" id="lobby-weapons-hint">Press <kbd>B</kbd> in the warm-up to change it</span></div>
+            <div id="lobby-weapons" role="radiogroup" aria-label="Weapon"></div>
+            <p id="lobby-weapon-desc"></p>
           </div>
         </div>
         <div class="fs-go">

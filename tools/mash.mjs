@@ -22,6 +22,7 @@ export function mash({ el = 'fire', dist = 2.5, hz = 8, secs = 4, weapon = null,
   ctx.match.state.mode = 'duel'; ctx.match.state.phase = 'fight'; a.team = 1; d.team = 2;
   const sp = arena.spawns[0], gy = arena.groundAt(sp.x, sp.z, sp.y + 3);
   a.b.x = sp.x; a.b.z = sp.z; a.b.y = gy; a.yaw = 0; d.b.x = sp.x; d.b.z = sp.z + dist; d.b.y = gy; d.yaw = Math.PI;
+  let dealt = 0, lastHp = 100;
   const counts = {}, seq = []; let blows = 0, shots = 0, maxCn = 0, fin = 0, maxHp = d.hp;
   const period = 1 / hz;
   for (let f = -60; f < secs * 60; f++) {      // one second to land first
@@ -29,7 +30,7 @@ export function mash({ el = 'fire', dist = 2.5, hz = 8, secs = 4, weapon = null,
     const ph = (time % period) / period;
     a.input.yaw = Math.sin(yawOff) ; a.input.yaw = yawOff; a.input.pitch = 0;
     a.input[press] = f >= 0 && ph < .5;
-    d.hp = Math.max(60, d.hp); d.focus = 100; a.focus = Math.max(a.focus, 50);
+    dealt += Math.max(0, lastHp - d.hp); d.hp = Math.max(60, d.hp); lastHp = d.hp; d.focus = 100; a.focus = Math.max(a.focus, 50);
     a.update(DT); d.update(DT); ctx.spells.update(DT); arena.update && arena.update(DT, time, fighters);
     for (const e of ctx.spells.events) if (e.type === 'cast' && e.id && (e.kind === 'melee' || e.what === 'primary') && e.id !== undefined) {
       if (e.kind === 'melee' && (e.el === el)) { blows++; const k = (e.pow | 0) - 1; counts[MELEE[k].name] = (counts[MELEE[k].name] || 0) + 1; seq.push(MELEE[k].act); if (MELEE[k].finisher) fin++; }
@@ -38,7 +39,7 @@ export function mash({ el = 'fire', dist = 2.5, hz = 8, secs = 4, weapon = null,
     maxCn = Math.max(maxCn, a.comboN);
     ctx.spells.events.length = 0;
   }
-  return { dist, hz, blows, shots, finishers: fin, maxCn, counts, seq: seq.slice(0, 14).join(' ') };
+  return { dealt, dist, hz, blows, shots, finishers: fin, maxCn, counts, seq: seq.slice(0, 14).join(' ') };
 }
 if (process.argv[1] && /[\\/]mash\.mjs$/.test(process.argv[1])) {
   const el = process.argv[2] || 'fire';

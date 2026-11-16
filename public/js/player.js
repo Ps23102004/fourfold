@@ -6,6 +6,7 @@ import { moveBody, raycast, GRAVITY } from './physics.js';
 import * as ELS from './elements.js';
 import { newInput, rumble } from './input.js';
 import { createCombo } from './combo.js';
+import { validWeapon, timeMul, reachAdd, flurryMax, bowOf, REACH_MIN } from './weapons.js';
 
 const { EL, powOf, chargeOf } = ELS;
 export const RUN = 6.3, JUMP = 9.6, MAXHP = 100;
@@ -66,7 +67,8 @@ export const CHAN_MIN = .5;      // a channel (Soul Drain) runs at least this lo
 export function newFighter(info) {
   const f = {
     id: info.id, num: info.num, name: info.name || 'Wanderer', el: EL[info.el] ? info.el : 'fire', color: info.color || null, team: info.num,
-    local: false, bot: !!info.bot, alive: true, hp: MAXHP, focus: 100, ult: 0,
+    local: false, bot: !!info.bot, weapon: null,      // weapon: an id from weapons.js KIT (null = none, the legacy numbers)
+ alive: true, hp: MAXHP, focus: 100, ult: 0,
     b: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: .4, h: 1.8, onGround: false, step: .42 },
     yaw: 0, pitch: 0, act: 'idle', at: 0, wind: 0, charge: 0,
     status: { burn: 0, chill: 0, frozen: 0, stun: 0, down: 0, slow: 0, inv: 0, guard: 0, wet: 0, fly: 0, armor: 0, blaze: 0, veil: 0, held: 0, hold: 0, mark: 0, root: 0, mantle: 0, mirror: 0, rage: 0, fin: 0, finv: 0 },
@@ -85,6 +87,7 @@ export function newFighter(info) {
     hurt() { return 'pass'; }, heal() { return 0; }, onGrab() { return false; }, onHeld() {}, onThrown() {}, onFreed() {}, update() {}, respawn() {},
     onFin() { return false; }, onFinAck() {}, onDealt() {}, gainRage() {}, onKill() {}, emote() {},
   };
+  f.weapon = validWeapon(f.el, info.weapon);      // an id of this deva's kit or null
   return f;
 }
 
@@ -124,8 +127,11 @@ export function attachController(ctx, f) {
     const B = BLOWS[k], M = ELS.MELEE && ELS.MELEE[k], E = ELS.MELEE_EL && ELS.MELEE_EL[f.el], S = STAFF[f.el];
     const sig = k === 9 && kit.combo && kit.combo.sig;      // the Signature ender takes the deva's own act
     const act = (sig && sig.act) || (E && E.acts && E.acts[k]) || (S && S[k]) || (M && M.act) || B.act;
-    const reach = Math.max(fin(M && M.reach, B.reach), k === 4 ? 0 : fin(E && E.reach, S ? 2.6 : 0));
-    return { act, windup: B.windup, recover: B.recover, reach };
+    let reach = Math.max(fin(M && M.reach, B.reach), k === 4 ? 0 : fin(E && E.reach, S ? 2.6 : 0));
+    const W = validWeapon(f.el, f.weapon);
+    if (W) reach = Math.max(REACH_MIN, reach + reachAdd(f.el, W, k));      // the weapon's reach and speed (weapons.js); no weapon = the legacy numbers
+    const tm = W ? timeMul(f.el, W, k) : 1;
+    return { act, windup: B.windup * tm, recover: B.recover * tm, reach };
   };
   const inHaz = (list, lava) => {      // standing in an arena hazard (ROUND3.md section 4); arenas without the list have none
     if (!Array.isArray(list) || st.fly) return false;
@@ -180,14 +186,14 @@ export function attachController(ctx, f) {
       if (e && !e.b.onGround) { const r = cm.press('L', clock, true); return r ? r.k : 13; }      // both aloft (the Launcher's follow-up): air strikes
       cm.reset(); return foe(3, .3, true) ? 4 : -2;      // coming down on a foe: the dive kick
     }
-    if (flurry > 0 && FLURRY) { lastL = clock; cm.press('L', clock, false); flurry = Math.min(flurry + 1, fin(ELS.MELEE[FLURRY.k] && ELS.MELEE[FLURRY.k].max, 8)); return -3; }      // in a Flurry every press extends it, even with the foe knocked out of reach
+    if (flurry > 0 && FLURRY) { lastL = clock; cm.press('L', clock, false); flurry = Math.min(flurry + 1, flMax()); return -3; }      // in a Flurry every press extends it, even with the foe knocked out of reach
     if (dashedT < .35 && foe(6.6, .6)) { cm.reset(); flurry = flPlayed = 0; return 5; }
     if (!foe(blow(0).reach + Math.max(cm.seq() ? SLACK : 0, f.bot ? 0 : ASSIST))) { cm.reset(); flurry = flPlayed = 0; return -2; }      // a string in progress follows the knock-back (begin steps in)
     const was = cm.seq(), r = cm.press('L', clock, false); lastL = clock;
     if (FLURRY && (flurry > 0 || ((was === 'LLL' || was === 'LLLL') && cm.mash(clock) >= fin(FLURRY.mash, 3)))) {
       // mash after L L L: the Flurry. Each press adds one blow (up to MELEE max), played as fast as the blows go; then the rising finisher
       if (!flurry) { const i = mq.findIndex((q) => q.k === 3); if (i >= 0) mq.splice(i, 1); }      // a rising finisher still waiting moves to the end
-      flurry = Math.min(flurry + 1, fin(ELS.MELEE[FLURRY.k] && ELS.MELEE[FLURRY.k].max, 8));
+      flurry = Math.min(flurry + 1, flMax());
       return -3;
     }
     flurry = flPlayed = 0;
@@ -204,6 +210,7 @@ export function attachController(ctx, f) {
     cm.reset();
     return charged ? begin('heavy', pow) : false;
   }
+  const flMax = () => (validWeapon(f.el, f.weapon) ? flurryMax(f.el, f.weapon) : fin(ELS.MELEE[FLURRY.k] && ELS.MELEE[FLURRY.k].max, 8));      // the Flurry's most blows (the shamsher mashes to 10)
   const addRage = (v) => { if (f.alive && st.rage <= 0 && v > 0) f.rage = Math.min(100, f.rage + v); };
   const credit = (id, d, k) => { const a = id && id !== f.id && byId(id); if (a && a.local && a.onDealt) a.onDealt(d, k); };      // the attacker simulated here: his wrath now; remote ones hear it from main.js
   // ---- wrath (ROUND4.md section 3)
@@ -381,7 +388,7 @@ export function attachController(ctx, f) {
     if (ch && !tgt) { tell(label(slot) + ': no foe in front of you'); return false; }      // nothing to drain: nothing spent
     f.focus -= cost; castIdle = 0; if (slot === 'ult') f.ult = 0;
     if (slot === 'primary') { lastChain = k >= 0 && k <= 3; if (k < 0) strN = strT < .75 ? (strN + 1) % 3 : 0; strT = 0; }
-    if (slot === 'move' && a.self && a.self.charges) { moveCh--; } else if (k < 0) f.cds[slot] = fin(a.cd, 1);      // blows are paced by their own windup and recovery, not the slot's cooldown
+    if (slot === 'move' && a.self && a.self.charges) { moveCh--; } else if (k < 0) f.cds[slot] = fin(a.cd, 1) * (slot === 'primary' && validWeapon(f.el, f.weapon) && bowOf(f.el, f.weapon) ? bowOf(f.el, f.weapon).cd : 1);      // the bow draws a little slower, the arrow hits harder (spells.js)      // blows are paced by their own windup and recovery, not the slot's cooldown
     pendSlot = slot; pendPow = pow; pendN = k >= 0 ? k : strN; pendK = k; pending = a;
     if (k >= 0) {                                         // a blow by hand or foot
       const B = blow(k); pendT = B.windup; busyT = B.windup + B.recover;
@@ -718,7 +725,7 @@ export function attachController(ctx, f) {
           else if (buffer && bufferT > 0 && busyT <= 0) { const s2 = buffer; buffer = ''; begin(s2, bufPow); }
           if (flurry > 0 && busyT <= 0 && !pending && !mq.length) {      // the Flurry plays its blows; when they are spent and the mash stopped (or is full): the rising finisher
             if (flPlayed < flurry) { flPlayed++; begin('primary', 2, FLURRY.k); }
-            else if (flPlayed >= fin(ELS.MELEE[FLURRY.k] && ELS.MELEE[FLURRY.k].max, 8) || clock - lastL > .45) { flurry = flPlayed = 0; cm.reset(); begin('primary', 2, 3); }
+            else if (flPlayed >= flMax() || clock - lastL > .45) { flurry = flPlayed = 0; cm.reset(); begin('primary', 2, 3); }
           }
         }
       }

@@ -51,7 +51,7 @@ ok(effBlow('shade', 'danda', 0).reach === 2.6 && effBlow('storm', 'vajra', 0).dm
   ok(effBlow('earth', 'parashu', 3).down >= .8 && effBlow('earth', 'parashu', 0).down === 0 && effBlow('earth', 'parashu', 0).guard === .3, 'parashu: knock-down only on a finisher, guard break on every blow');
   ok(effBlow('wind', 'chakra', 3).arc === 360 && effBlow('wind', 'chakra', 0).arc === 130, 'chakra: 360 degrees on the finisher, 130 otherwise');
   const p = effBlow('water', 'pasha', 3), p0 = effBlow('water', null, 3);
-  ok(p.root === .5 && p.kb < p0.kb && p.min === .6 && reachOf('water', 'pasha', 0) >= 3, 'pasha: root, a pull, a dead zone, whip reach');
+  ok(p.root === .5 && p.kb < 0 && p.kb > -4 && p0.kb > 0 && p.min === .6 && reachOf('water', 'pasha', 0) >= 3, 'pasha: root, a pull, a dead zone, whip reach');
   ok(reachOf('fire', 'shakti', 0) > reachOf('fire', 'khanda', 0) && reachOf('fire', 'khanda', 0) > reachOf('fire', 'dhanush', 0), 'reach order: spear > sword > bow');
   ok(reachOf('fire', 'dhanush', 0) >= .8, 'reach never below 0.8 m');
   ok(bowOf('fire', 'dhanush') && bowOf('fire', 'dhanush').speed === 1.2 && bowOf('fire', 'khanda') === null && bowOf('fire', null) === null, 'only the bow changes the ranged string');

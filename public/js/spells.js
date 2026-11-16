@@ -104,6 +104,7 @@
 //  Indra's ultimate is a ride: zone 'airavata' attached to him (r 2.6, hits each foe once), like 'buffalo'.
 import { GRAVITY, raycast } from './physics.js';
 import { ELEMENTS, BEATS, EL, SLOTS, MELEE, MELEE_EL, MAXHP, FIN_HP, CAST_KEYS } from './elements.js';
+import { effBlow, reachOf, validWeapon, bowOf } from './weapons.js';      // ROUND8: the weapon is the CASTER's own record (f.weapon), never a field of the cast
 
 export const MAX_SHOTS = 160, MAX_PIECES = 120, MAX_ZONES = 60;
 export const OWNER_PIECES = 36, OWNER_ZONES = 24;    // per fighter, so one spammer cannot crowd everyone else out
@@ -584,7 +585,7 @@ export function createSpells(ctx) {
     const l = Math.sqrt(dx * dx + dz * dz) || 1; dx /= l; dz /= l;
     const id = nextCastId(f), k = clamp(o.n | 0, 0, MELEE.length - 1), st0 = f.status || {};
     const e = { melee: 1, id, f: f.id, n: f.num | 0, team: Number.isInteger(f.team) ? f.team : -1, el: f.el, ts: now(),
-      x: f.b.x, y: f.b.y, z: f.b.z, dx, dz, reach: clamp(Math.max(fin(o.reach) ? o.reach : 0, MELEE[k].reach, MELEE_EL[f.el].reach || 0), 0.5, 4), k,
+      x: f.b.x, y: f.b.y, z: f.b.z, dx, dz, reach: clamp(validWeapon(f.el, f.weapon) ? (fin(o.reach) ? o.reach : reachOf(f.el, f.weapon, k)) : Math.max(fin(o.reach) ? o.reach : 0, MELEE[k].reach, MELEE_EL[f.el].reach || 0), 0.5, 4), k,
       bz: st0.blaze > 0 ? 1 : 0, ar: st0.armor > 0 ? 1 : 0, cn: clamp(o.cn | 0, 0, 99) };
     if (MELEE[k].shock) {      // Meteor: the ground under the foe it spikes (as the attacker sees him) and when he lands there
       const F = fighters(); let v = null, bd = Infinity;
@@ -615,41 +616,43 @@ export function createSpells(ctx) {
   }
 
   // a blow by move index k (MELEE) with the element's rider; Blaze Aura (bz) and Stone Skin (ar) on the attacker scale it
-  function inBlow(e, M, b) {
+  function inBlow(e, M, b, arc = M.arc, min = 0) {
     const dx = b.x - e.x, dz = b.z - e.z, d = Math.sqrt(dx * dx + dz * dz), dy = b.y - e.y;
-    if (d > e.reach + b.r || (M.air ? dy > 1.2 || dy < -3.5 : Math.abs(dy) > (M.dy || 1.6))) return false;
-    return !(d > 0.6 && (dx * e.dx + dz * e.dz) / d < Math.cos(M.arc * Math.PI / 360));
+    if (d > e.reach + b.r || d < min || (M.air ? dy > 1.2 || dy < -3.5 : Math.abs(dy) > (M.dy || 1.6))) return false;      // min: the noose's dead zone
+    return !(d > 0.6 && (dx * e.dx + dz * e.dz) / d < Math.cos(arc * Math.PI / 360));
   }
   // the Signature's shape: Tidal Crash (radius) hits everyone in front within it, the others are blows in reach
   const SIG_WAVE = { arc: 180, dy: 2 };
-  function sigIn(e, S, b) {
-    if (!(S.radius > 0)) return inBlow(e, SIGM, b);
+  function sigIn(e, S, b, arc = SIGM.arc, min = 0) {
+    if (!(S.radius > 0)) return inBlow(e, SIGM, b, arc, min);
     const r = e.reach; e.reach = Math.max(r, S.radius); const ok = inBlow(e, SIG_WAVE, b); e.reach = r; return ok;
   }
   function doMelee(e) {
     const M = MELEE[e.k], R = MELEE_EL[e.el], F = fighters(), fini = !!M.finisher, a = byId(e.f), as = a && !a.local && a.status;
     const S = M.sig ? EL[e.el].combo.sig : null;
+    const wid = a ? validWeapon(e.el, a.weapon) : null, B = effBlow(e.el, wid, e.k);      // the caster's own weapon (null: the legacy numbers)
     if (as) {      // a remote attacker's claims are capped by what its snapshot shows
       e.bz = e.bz && as.blaze > 0 ? 1 : 0; e.ar = e.ar && as.armor > 0 ? 1 : 0; e.mt = e.mt && as.mantle > 0 ? 1 : 0;
-      e.reach = Math.min(e.reach, Math.max(M.reach, R.reach || 0) + 0.6);
+      e.reach = Math.min(e.reach, wid ? B.reach + 0.6 : Math.max(M.reach, R.reach || 0) + 0.6);
     }
     const mult = (e.bz ? EL.fire.t4.melee : 1) * (e.ar ? EL.earth.t4.melee : 1);
-    const dmg = Math.round((S ? S.dmg : M.dmg * R.dmg) * mult);
-    const kb = S ? S.kb : M.kb * R.kb, ky = S ? S.ky : e.k === 3 && R.finisher.ky ? R.finisher.ky : M.ky;
-    const stSrc = S ? S.status : fini && R.finisher.status ? R.finisher.status : R.status, T4 = EL.storm.t4;
+    const dmg = Math.round(B.dmg * mult);
+    const kb = B.kb, ky = B.ky, stSrc = B.status, T4 = EL.storm.t4;
     if (S) { const z = mkZone(e.id + 1, 'sig', e.el, e.f, e.team, e.x + e.dx * 1.4, e.y, e.z + e.dz * 1.4, S.radius || 1.5, 3, 0.9, e.el); if (z) { z.x1 = e.dx; z.z1 = e.dz; } }
     if (M.shock && okPos(e.gx, e.gy, e.gz)) mkZone(e.id + 2, 'telegraph', e.el, e.f, e.team, e.gx, e.gy, e.gz, M.shock.radius, 0.2, e.gt, 'mshock');
-    if (isHost()) propsMelee(e, M, S, dmg);
+    if (isHost()) propsMelee(e, M, S, dmg * B.props, B);
     for (let i = 0; i < F.length; i++) {
       const f = F[i]; if (!f.local || f.alive === false || !f.b || !hostile(e.f, e.team, f)) continue;
       const b = f.b;
-      if (!(S ? sigIn(e, S, b) : inBlow(e, M, b)) || walled(e.x, e.y, e.z, b)) continue;
+      if (!(S ? sigIn(e, S, b, B.arc, B.min) : inBlow(e, M, b, B.arc, B.min)) || walled(e.x, e.y, e.z, b)) continue;
       clearSt(); addSt(stSrc); if (e.bz && st.burn < 2) st.burn = 2;
-      if (M.down && st.down < M.down) st.down = M.down;
+      if (B.down && st.down < B.down) st.down = B.down;
+      if (B.stun && st.stun < B.stun) st.stun = B.stun;      // a weapon's finisher riders (weapons.js): stacks with the element's, the longer wins
+      if (B.root && st.root < B.root) st.root = B.root;
       const s0 = f.status, guarding = !!(s0 && s0.guard > 0);
-      if (M.breakGuard && guarding) { s0.guard = 0; if (st.stun < M.breakGuard) st.stun = M.breakGuard; }      // the Breaker drops the guard
+      if (B.guard && guarding) { s0.guard = 0; if (st.stun < B.guard) st.stun = B.guard; }      // the Breaker, the mace and the axe drop the guard
       const n = comboCount(f.id, e.f, e.cn), sc = n >= BURST_N - 1 ? 0.6 : n >= 5 ? 0.8 : 1;      // n = hits before this one
-      info.mk = e.k; info.combo = n + 1; info.breakGuard = M.breakGuard && guarding ? M.breakGuard : 0; info.launch = !!M.launch; info.spike = !!M.spike;
+      info.mk = e.k; info.combo = n + 1; info.breakGuard = B.guard && guarding ? B.guard : 0; info.launch = !!M.launch; info.spike = !!M.spike;
       const v = hurt(f, sc === 1 ? dmg : Math.round(dmg * sc * 10) / 10, e.dx * kb, ky, e.dz * kb, e.f, e.el, 'melee', 0);
       info.mk = -1; info.combo = 0; info.breakGuard = 0; info.launch = false; info.spike = false;
       const landed = v === 'hit' || v === 'guard', d = took, bst = landed && n + 1 >= BURST_N;
@@ -720,10 +723,10 @@ export function createSpells(ctx) {
       propHit(i, p, dmg, el, x, y, z, dx, dz);
     }
   }
-  function propsMelee(e, M, S, dmg) {
+  function propsMelee(e, M, S, dmg, B) {
     const L = propList(); if (!L) return;
     for (let i = 0; i < L.length; i++) {
-      const p = L[i]; if (!p || p.broken || !(S ? sigIn(e, S, p) : inBlow(e, M, p))) continue;
+      const p = L[i]; if (!p || p.broken || !(S ? sigIn(e, S, p, B.arc) : inBlow(e, M, p, B.arc))) continue;
       propHit(i, p, dmg, e.el, p.x - e.dx * (p.r || 0.5), e.y + 1.2, p.z - e.dz * (p.r || 0.5), e.dx, e.dz);
     }
   }
@@ -996,6 +999,7 @@ export function createSpells(ctx) {
 
   function validCast(e) {
     if (!okId(e.id) || !okStr(e.f) || e.f === '' || !okEl(e.el) || !fin(e.ts) || !okTeam(e.team)) return false;
+    { const c = byId(e.f); if (c && c.el !== e.el) return false; }      // a cast names its caster's own element (the caster's record is what the weapon and the kit are read from)
     if ((e.melee ? 1 : 0) + (e.grab ? 1 : 0) + (e.thr ? 1 : 0) + (e.rel ? 1 : 0) + (e.gack ? 1 : 0) + (e.ret ? 1 : 0) + (e.fin ? 1 : 0) + (e.fack ? 1 : 0) > 1) return false;      // one message is one kind
     if (e.fin) return validFin(e);
     if (e.ret) {
@@ -1011,7 +1015,7 @@ export function createSpells(ctx) {
       return e.v !== '' && e.v !== e.f && (e.g === 0 || okId(e.g)) && num(e.dy, -1.01, 1.01) && Math.abs(Math.hypot(e.dx, e.dy, e.dz) - 1) < 0.1;
     }
     if (e.melee) {
-      if (!Number.isInteger(e.k) || e.k < 0 || e.k >= MELEE.length) return false;
+      if (!ownerOk(e.f, e.from) || !Number.isInteger(e.k) || e.k < 0 || e.k >= MELEE.length) return false;      // only the fighter's owner (or the host, for a bot) may strike for it
       if ((e.bz !== undefined && e.bz !== 0 && e.bz !== 1) || (e.ar !== undefined && e.ar !== 0 && e.ar !== 1)) return false;
       if ((e.mt !== undefined && e.mt !== 0 && e.mt !== 1) || (e.cj !== undefined && !okStr(e.cj))) return false;
       if (e.cn !== undefined && !(Number.isInteger(e.cn) && e.cn >= 0 && e.cn <= 99)) return false;
@@ -1089,10 +1093,12 @@ export function createSpells(ctx) {
     let s = null, z = null;
     if ((el === 'storm' || el === 'shade') && e.s !== 'primary' && e.s !== 'heavy') castDeva(e, A, hx, hz, ty);
     else switch (e.s) {
-      case 'primary':
-        s = mkShot(id, el, A.kind, ow, tm, 1, e.ox, e.oy, e.oz, e.dx * A.speed, e.dy * A.speed, e.dz * A.speed, A.r, A.life, e.k === 2 ? A.dmg3 : A.dmg, A.kb);
+      case 'primary': {
+        const cr = byId(e.f), bw = cr ? bowOf(el, validWeapon(el, cr.weapon)) : null, sp = A.speed * (bw ? bw.speed : 1), dm = (e.k === 2 ? A.dmg3 : A.dmg) * (bw ? bw.dmg : 1);      // the bow-wielder's arrows (weapons.js)
+        s = mkShot(id, el, A.kind, ow, tm, 1, e.ox, e.oy, e.oz, e.dx * sp, e.dy * sp, e.dz * sp, A.r, A.life, bw ? Math.round(dm * 10) / 10 : dm, A.kb);
         if (s) { s.st = A.status; s.slot = 'primary'; if (A.jump && e.k === 2) { s.jd = A.jump; s.jr = A.jumpR; } }
         break;
+      }
       case 'heavy': {
         const p = e.pow < 2 ? 2 : e.pow;
         if (A.kind === 'boulder') {

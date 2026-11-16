@@ -4,6 +4,7 @@
 // only when its value changed; no allocations in update() beyond the strings a changed value needs.
 import { Vector3 } from 'three';
 import { createMenuCam } from './menu.js';
+import { kitOf, infoOf, defaultWeapon, validWeapon } from './weapons.js';
 import { GAME_TYPES, canTeams, isDeathmatch, livesFor, rankEntries, teamTotals } from './rules.js';
 
 // Fallbacks only: every name, colour and kit below is read from elements.js first (EL[el].name, .color, .deva, .tag, .rider),
@@ -174,20 +175,21 @@ export function createHud(ctx) {
   const SCR = ['title', 'fighter', 'friends', 'options', 'controls'], scrEls = {};
   for (const k of SCR) scrEls[k] = $('scr-' + k);
   const titleMenu = $('title-menu'), titleItems = titleMenu.querySelectorAll ? Array.from(titleMenu.querySelectorAll('[data-go]')) : [];
-  const ctlMoves = $('ctl-moves'), frNext = $('fr-next');
+  const ctlMoves = $('ctl-moves'), frNext = $('fr-next'), lWeapons = $('lobby-weapons'), lWDesc = $('lobby-weapon-desc');
   let scr = 'title', introDone = false;
   const lastFocus = {};
   // the camera behind the front (main.js calls ctx.menuCam in its lobby branch and keeps its own turntable when it returns false)
   const mcam = createMenuCam();
   ctx.menuCam = (dt, cam, time, sp, arena) => mcam.update(dt, cam, time, sp, arena);
   const pref = load();
-  const sel = { el: has(COL, pref.el) ? pref.el : 'fire', color: /^#[0-9a-f]{6}$/i.test(pref.color) ? pref.color : '#b3262e', emblem: null };
+  const sel = { el: has(COL, pref.el) ? pref.el : 'fire', color: /^#[0-9a-f]{6}$/i.test(pref.color) ? pref.color : '#b3262e', emblem: null, weapons: pref.weapons && typeof pref.weapons === 'object' ? { ...pref.weapons } : {} };
+  const weaponOf = el => validWeapon(el, sel.weapons[el]) || defaultWeapon(el);      // the choice is remembered per deva
   let lobbyOpts = null, lobbyOn = false, joining = false, joinTimer = 0, padRaf = 0;
   let mvOn = false, mvEl = 'fire', mvPinned = false;   // move list overlay: open, which deva it shows, chosen by a tab
   if (typeof pref.name === 'string') lName.value = pref.name.slice(0, 16);
 
   function load() { try { return JSON.parse(localStorage.getItem('fourfold.lobby')) || {}; } catch { return {}; } }
-  function save() { try { localStorage.setItem('fourfold.lobby', JSON.stringify({ name: lName.value, el: sel.el, color: sel.color })); } catch { /* private mode */ } }
+  function save() { try { localStorage.setItem('fourfold.lobby', JSON.stringify({ name: lName.value, el: sel.el, color: sel.color, weapons: sel.weapons })); } catch { /* private mode */ } }
 
   const cardEls = () => (cards.length ? cards.map(c => c.dataset.el) : ORDER);
   // the six-move preview under the cards shows the chosen deva
@@ -222,8 +224,32 @@ export function createHud(ctx) {
     lChosen.textContent = devaOf(el); lEpi.textContent = epiOf(el);
     lChosenTag.textContent = tagOf(el);
     ui.style.setProperty('--el', elColor(el));
-    refreshSlots();
+    refreshSlots(); renderWeapons();
     if (!quiet) emitPick();
+  }
+  // the weapon row (docs/ROUND8-WEAPONS.md section 5): the deva's two or three weapons as cards with a speed / power / reach strip; the first is the signature
+  const bar = (v) => Math.max(8, Math.min(100, Math.round(v * 100))) + '%';
+  function renderWeapons() {
+    if (!lWeapons || !lWeapons.appendChild) return;
+    const kit = kitOf(sel.el), cur = weaponOf(sel.el);
+    while (lWeapons.firstChild) lWeapons.removeChild(lWeapons.firstChild);
+    for (const id of kit) {
+      const w = infoOf(sel.el, id), b = document.createElement('button');
+      b.type = 'button'; b.className = 'wcard' + (id === cur ? ' sel' : ''); b.dataset.w = id; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', id === cur ? 'true' : 'false');
+      b.title = w.desc;
+      const nm = document.createElement('span'); nm.className = 'wn'; nm.textContent = w.name + (id === kit[0] ? ' \u2605' : '');
+      const hi = document.createElement('span'); hi.className = 'wh'; hi.textContent = w.hindi;
+      b.appendChild(nm); b.appendChild(hi);
+      const row = (label, v) => { const r = document.createElement('span'), i = document.createElement('i'); r.className = 'wb'; r.textContent = label; i.style.setProperty('--v', bar(v)); r.appendChild(i); b.appendChild(r); };
+      row('Speed', 1 / w.spd / 1.3); row('Power', w.dmg / 1.45); row('Reach', (2.2 + w.reach) / 3.4);
+      b.addEventListener('click', () => pickWeapon(id));
+      lWeapons.appendChild(b);
+    }
+    const w = infoOf(sel.el, cur); if (lWDesc && w) lWDesc.textContent = w.desc + (cur === kit[0] ? ' (signature)' : '');
+  }
+  function pickWeapon(id) {
+    if (!validWeapon(sel.el, id)) return;
+    sel.weapons[sel.el] = id; renderWeapons(); emitPick();
   }
   function pickColor(c) {
     if (!/^#[0-9a-f]{6}$/i.test(c)) return;
@@ -236,7 +262,7 @@ export function createHud(ctx) {
   }
   function emitPick() {
     save();
-    if (lobbyOpts && typeof lobbyOpts.onPick === 'function') { try { lobbyOpts.onPick(sel.el, sel.color); } catch (e) { console.error(e); } }
+    if (lobbyOpts && typeof lobbyOpts.onPick === 'function') { try { lobbyOpts.onPick(sel.el, sel.color, weaponOf(sel.el)); } catch (e) { console.error(e); } }
   }
 
   lMoves.addEventListener('click', () => hud.moves(true, sel.el));
@@ -355,7 +381,7 @@ export function createHud(ctx) {
     joinTimer = setTimeout(() => { joining = false; lJoin.disabled = false; }, 4000);   // in case nobody answers
     save();
     if (lobbyOpts && typeof lobbyOpts.onJoin === 'function') {
-      try { lobbyOpts.onJoin({ name, el: sel.el, color: sel.color, emblem: sel.emblem }); }
+      try { lobbyOpts.onJoin({ name, el: sel.el, color: sel.color, emblem: sel.emblem, weapon: weaponOf(sel.el) }); }
       catch (e) { console.error(e); hud.lobbyMsg('Something went wrong. Try again.'); }
     }
   }

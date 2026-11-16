@@ -6,6 +6,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { adorn } from './regalia.js';
 import { heroSkin } from './heroskin.js';
 import { EL } from './elements.js';
+import { buildWeapon } from './weapons-mesh.js';
 
 const A = '/assets/', loader = new GLTFLoader(), cache = new Map();
 const load = (url) => { if (!cache.has(url)) cache.set(url, loader.loadAsync(url)); return cache.get(url); };
@@ -937,6 +938,7 @@ export async function createFighterModel(opts) {
   // wrath (ROUND4.md section 3): setRage(k) sets it; until then it follows s.st.rage (seconds of wrath left)
   let rageSet = -1, rageS = 0, rageT = 0;
   const thighs = [B('thigh_l'), B('thigh_r')], uarms = [B('upperarm_l'), B('upperarm_r')];
+  let wMesh = null;
   let tipObj, lastAct = '', lastAt = 0, legYaw = 0, backward = false, lean = 0, facing = 0, first = true, flashT = 0, frozen = false, speedS = 0, airT = 0;
 
   const model = {
@@ -961,6 +963,7 @@ export async function createFighterModel(opts) {
     // the tip of the prop in the right hand (world): the tip regalia.js reports (jewels.prop.tipLocal, hand_r's frame), else a
     // child of hand_r with userData.tip, else the hand plus the grip axis times LOOKS[el].prop.tip; without a prop, the right hand
     propPos(out) {
+      if (wMesh) { _p.copy(wMesh.tip); wMesh.group.localToWorld(_p); out.x = _p.x; out.y = _p.y; out.z = _p.z; return out; }      // the chosen weapon's tip (setWeapon below)
       if (tipObj === undefined) { tipObj = null; handR.traverse((o) => { if (!tipObj && o !== handR && o.userData && o.userData.tip) tipObj = o; }); }
       if (RP) { _p.fromArray(RP.tipLocal); handR.localToWorld(_p); }
       else if (tipObj) { _p.copy(tipObj.userData.tip); tipObj.localToWorld(_p); }
@@ -1060,5 +1063,32 @@ export async function createFighterModel(opts) {
       if (jewels.update) jewels.update(dt, s);
     },
   };
+  // ---- the held weapon (docs/ROUND8-WEAPONS.md): a code-built body on hand_r with its grip where the fist closes and its shaft along the grip axis the
+  // poses already turn (fighter.js alignGrip), so a staff pose points the weapon too. Indra's vajra and Yama's danda are the baked regalia props: they show
+  // when chosen and are hidden when another weapon is. Geometry and materials are shared between fighters (weapons-mesh.js).
+  let wGrip = null, propOff = false;
+  const midB = B('middle_01_r'), thB = B('thumb_01_r');
+  if (handR && ix && pk && midB && thB) {
+    const Fd = midB.position.clone(), hs = Fd.length() || 1; Fd.normalize();
+    const i1 = ix.position, p1 = pk.position;
+    const Ax = RP ? gripAxis.clone() : i1.clone().sub(p1).addScaledVector(Fd, -i1.clone().sub(p1).dot(Fd)).normalize();
+    const N = new THREE.Vector3().crossVectors(Fd, Ax).normalize(); if (N.dot(thB.position.clone().sub(midB.position)) < 0) N.negate();
+    const G = RP && Array.isArray(RP.gripLocal) ? new THREE.Vector3().fromArray(RP.gripLocal) : i1.clone().lerp(p1, .5).addScaledVector(N, hs * .22).addScaledVector(Fd, -hs * .11);
+    const X = new THREE.Vector3().crossVectors(Ax, N).normalize();
+    wGrip = { G, q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Ax, N)) };
+  }
+  if (jewels.prop && jewels.prop.hide) { const hide0 = jewels.prop.hide; jewels.prop.hide = function (on = true) { hide0.call(this, on || propOff); }; }      // a thrown relic coming back must not unhide it
+  model.setWeapon = (id) => {
+    if (wMesh) { handR.remove(wMesh.group); wMesh = null; }
+    const b = wGrip && id ? buildWeapon(THREE, id, (EL[opts.el] && EL[opts.el].glow) || look.halo || 0xffffff) : null;      // null: the baked relic (or no weapon)
+    propOff = !!b; if (jewels.prop && jewels.prop.hide) jewels.prop.hide(false);
+    if (!b) return;
+    handR.updateWorldMatrix(true, false); handR.getWorldScale(_v);      // the weapon is authored in metres: undo whatever scale the hand carries
+    b.group.scale.setScalar(1 / (_v.x || 1)); b.group.position.copy(wGrip.G); b.group.quaternion.copy(wGrip.q);
+    handR.add(b.group); wMesh = b;
+  };
+  model.weaponMesh = () => wMesh;
+  const dispose0 = model.dispose; model.dispose = () => { if (wMesh) { handR.remove(wMesh.group); wMesh = null; } dispose0(); };
+  if (opts.weapon) model.setWeapon(opts.weapon);
   return model;
 }
