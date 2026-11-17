@@ -58,6 +58,36 @@ function world() {
   ok(Math.abs(botS) < .5 || !Number.isFinite(botS), `a bot gets no assist (${botS})`);
   ok(Math.abs(far) < .5, `20 deg off is outside every cone (${far.toFixed(1)} deg)`);
 }
+// 2b. the charged shot of an armed person: the weapon's copies (bow 3 / 5 arrows, others 1 / 3), each shot carrying the weapon for the vfx; unarmed or a bot: one
+{
+  const volley = (el, weapon, hold, bot = false) => {
+    const w = world(), a = w.add('a', el, 0, 0, bot); a.weapon = weapon; w.step(.4); a.focus = 100; a.input.yaw = w.sp.yaw || 0;
+    const shots = []; const real = w.ctx.spells.cast; w.ctx.spells.cast = (f, slot, o) => { const id = real.call(w.ctx.spells, f, slot, o); if (f === a && slot === 'heavy') { const s = w.ctx.spells.shots.find((q) => q.id === id); shots.push({ pow: o.pow, wp: s && s.wp }); } return id; };
+    if (bot) a.input.heavy = true; else a.input.fire = true;
+    w.step(hold); a.input.fire = a.input.heavy = false; w.step(.5); return shots;
+  };
+  const sp3 = volley('fire', 'shakti', 1.4), sp2 = volley('fire', 'shakti', .6), none = volley('fire', null, 1.4), botV = volley('fire', 'shakti', 1.4, true);
+  ok(sp3.length === 3 && sp3.every((q) => q.wp === 'shakti') && sp3[0].pow === 3 && sp3.slice(1).every((q) => q.pow === 2), `full charge, spear: 3 thrown spears (${sp3.map((q) => q.wp + '/' + q.pow).join(' ')})`);
+  ok(sp2.length === 1, `half charge, spear: 1 (${sp2.length})`);
+
+  ok(none.length === 1 && !none[0].wp && botV.length === 1, `no weapon: one shot, no weapon in it (${none.length}); a bot's heavy: one (${botV.length})`);
+}
+// 2c. the bow drawn by hand: the draw sets the arrow's power, past full draw the fire arrow and then three, focus drains while it is held
+{
+  const draw = (hold) => {
+    const w = world(), a = w.add('a', 'fire', 0, 0); a.weapon = 'dhanush'; w.step(.4); a.focus = 100; a.input.yaw = w.sp.yaw || 0;
+    const out = { shots: [], acts: new Set() }; const real = w.ctx.spells.cast;
+    w.ctx.spells.cast = (f, slot, o) => { const id = real.call(w.ctx.spells, f, slot, o); if (f === a) { const s = w.ctx.spells.shots.find((q) => q.id === id); out.shots.push({ slot, pow: o.pow, dr: o.dr, wp: s && s.wp, v: s ? Math.hypot(s.vx, s.vy, s.vz) : 0, dmg: s && s.dmg }); } return id; };
+    a.input.fire = true; for (let t = 0; t < hold; t += DT) { w.step(DT); out.acts.add(a.act); } out.focus = a.focus; a.input.fire = false; w.step(.5); return out;
+  };
+  const tap = draw(.08), half = draw(.4), full = draw(.75), fire1 = draw(1.25), fire3 = draw(1.6);
+  ok(tap.acts.has('w_bowdraw') && full.acts.has('w_bowdraw'), 'R2 held with a bow: he draws (act w_bowdraw)');
+  ok(tap.shots.length === 1 && tap.shots[0].slot === 'primary' && tap.shots[0].dr < .1 && full.shots.length === 1 && full.shots[0].dr === 1, `a tap looses an undrawn arrow (draw ${tap.shots[0] && tap.shots[0].dr}), a full draw a drawn one (${full.shots[0] && full.shots[0].dr})`);
+  ok(full.shots[0].v > half.shots[0].v * 1.15 && half.shots[0].v > tap.shots[0].v * 1.15 && full.shots[0].dmg > tap.shots[0].dmg * 3, `the harder the draw, the faster and harder the arrow (speed ${tap.shots[0].v.toFixed(0)} / ${half.shots[0].v.toFixed(0)} / ${full.shots[0].v.toFixed(0)} m/s, dmg ${tap.shots[0].dmg} -> ${full.shots[0].dmg})`);
+  ok(fire1.shots.length === 1 && fire1.shots[0].slot === 'heavy' && fire1.shots[0].wp === 'dhanush', `held past full draw: the fire arrow (${fire1.shots.map((q) => q.slot + '/' + q.pow).join(' ')})`);
+  ok(fire3.shots.length === 3 && fire3.shots.every((q) => q.slot === 'heavy' && q.wp === 'dhanush') && fire3.shots[0].pow === 3, `a full load: three fire arrows (${fire3.shots.map((q) => q.slot + '/' + q.pow).join(' ')})`);
+  ok(fire3.focus < 100 - 4 && tap.focus === 100, `holding the full draw drains focus (${tap.focus} -> ${fire3.focus.toFixed(1)} before the shot)`);
+}
 // 3. every weapon rests on his right side (fighter frame +x is his left): a long shaft never crosses his face
 for (const [id, w] of Object.entries(WEAPONS)) ok(w.carry[0] <= 0 && w.carry[1] > 0, `${id} rests at his right side, pointing up (${w.carry.join(', ')})`);
 console.log(`all control checks passed (${n})`);

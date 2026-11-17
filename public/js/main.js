@@ -496,7 +496,7 @@ function camera(dt, raw) {
   cam.position.copy(want);
   if (fx.shake > 0) { cam.position.x += (Math.random() - .5) * fx.shake * .3; cam.position.y += (Math.random() - .5) * fx.shake * .3; }
   tmp.set(pivot.x + dx * 20, pivot.y + dy * 20, pivot.z + dz * 20); cam.lookAt(tmp);
-  const fov = (me.charge > 0 ? 62 - me.charge * 7 : 62) - aimK * 12; if (Math.abs(cam.fov - fov) > .1) { cam.fov += (fov - cam.fov) * Math.min(1, raw * 8); cam.updateProjectionMatrix(); }
+  const fov = (me.charge > 0 ? 62 - me.charge * 7 : 62) - aimK * 12 - (me.act === 'w_bowdraw' ? 4 : 0); if (Math.abs(cam.fov - fov) > .1) { cam.fov += (fov - cam.fov) * Math.min(1, raw * 8); cam.updateProjectionMatrix(); }
   if (DEV && devCam) { const f = devCam; cam.position.set(b.x + f.x * Math.sin(me.yaw + f.a) , b.y + f.y, b.z + f.x * Math.cos(me.yaw + f.a)); cam.lookAt(b.x, b.y + f.at, b.z); cam.fov = f.fov || 40; cam.updateProjectionMatrix(); }      // dev: a close camera that orbits the fighter (tools/shot.mjs)
   const r = ctx.camRay; r.ox = cam.position.x; r.oy = cam.position.y; r.oz = cam.position.z; r.dx = dx; r.dy = dy; r.dz = dz;
   if (me.model) me.model.group.visible = camDist > .9;

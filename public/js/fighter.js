@@ -6,8 +6,8 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { adorn } from './regalia.js';
 import { heroSkin } from './heroskin.js';
 import { EL } from './elements.js';
-import { buildWeapon } from './weapons-mesh.js';
-import { WEAPONS } from './weapons.js';
+import { buildWeapon, setString } from './weapons-mesh.js';
+import { WEAPONS, bowDrawAt, BOW } from './weapons.js';
 
 const A = '/assets/', loader = new GLTFLoader(), cache = new Map();
 const load = (url) => { if (!cache.has(url)) cache.set(url, loader.loadAsync(url)); return cache.get(url); };
@@ -180,7 +180,10 @@ export const ACTS = {
   w_whip: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_whip', H: .28, len: .7, strike: [0, 1] },
   w_flurry: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_flurry', fi: .05 },
   w_draw: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_draw', H: .3, len: .65 },
-  w_wind: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_wind', fi: .1 },      // a heavy weapon blow held (docs/CONTROLS.md): the weapon raised high, held until it is let go
+  w_wind: { clip: 'Idle_Loop', loop: true, full: true, proc: 'w_wind', fi: .1 },
+  w_aimbow: { clip: 'Idle_Loop', loop: true, full: false, proc: 'w_aimbow', fi: .12, fo: .15 },
+  w_bowdraw: { clip: 'Idle_Loop', loop: true, full: false, proc: 'w_bowdraw', fi: .08, fo: .1 },      // R2 held with a bow: nock, pull to the cheek, hold (bowDrawAt(t)); arms only
+  w_loose: { clip: 'Idle_Loop', loop: true, full: false, proc: 'w_loose', fi: .02, fo: .2, len: .45 },      // the string let go: the drawing hand flies back open, the bow arm stays out      // the bow raised and drawn while he aims or charges a shot (docs/CONTROLS.md); arms only, the legs keep walking      // a heavy weapon blow held (docs/CONTROLS.md): the weapon raised high, held until it is let go
   noose: { clip: 'Idle_Loop', loop: true, full: true, proc: 'noose', H: .3, len: .7, strike: [0, 0] },
   bow: { clip: 'Idle_Loop', loop: true, full: true, proc: 'bow', H: .3, len: .65 },
   drain: { clip: 'Idle_Loop', loop: true, full: false, proc: 'drain', fi: .12, fo: .2 },
@@ -659,6 +662,14 @@ export const PROC = {                                // exported for tools/test-
 };
 // ---- round 8c: the weapon swings. Hand paths [t, x, y, z] (x = his LEFT, so the right hand starts at negative x), the weapon's direction P.g (the blade or head leads: the mesh sweeps),
 // the torso twist, the step in. Arcs are kept to what the two-bone IK reaches (hand 0.65 to 0.95 of the arm's length from the shoulder); the heavy ones win their size from the torso.
+// the bow (draw 0 at the string by the bow, 1 at the anchor by the cheek): the bow arm straight out at the target (the bow is in his right fist, so he draws
+// with the left, to the left cheek), the torso turning side-on as he pulls; held past full draw the arms tremble more each second
+function bowPose(P, c, d, over) {
+  const k = c.k, tr = Math.sin(c.time * 27) * Math.min(.014, .002 + over * .007) * (d > .95 ? 1 : 0), tr2 = Math.cos(c.time * 19) * Math.min(.01, over * .005);
+  P.sy = -.15 - .35 * d; P.hyw = -P.sy * .85; P.sp = -.04 * d;
+  lim(P, 1, 1, (-.12 + tr2) * k, (1.45 + tr) * k, .66 * k, -.6, -.4, -.3); grip(P, 1, 0, 1, .12);
+  lim(P, 0, 1, (-.06 + .12 * d + tr) * k, (1.44 + .08 * d) * k, (.56 - .46 * d) * k, .6, -1, -.3);
+}
 const WK = {
   rise: { h: [0, -.22, 1.15, .35, .1, -.3, .8, .25, .2, -.06, 1.35, .8, .34, .1, 1.85, .5, .6, -.22, 1.15, .35],
     g: [0, 0, .9, .4, .1, -.35, -.7, -.35, .2, 0, .45, .9, .34, .25, 1, -.1, .6, 0, .9, .4], sy: [0, 0, .1, .4, .2, -.15, .34, -.3, .6, 0], sp: [0, 0, .1, -.12, .22, .1, .6, 0] },
@@ -699,6 +710,14 @@ Object.assign(PROC, {
     const k = c.k, s = Math.sin(c.time * 22), q = Math.cos(c.time * 22); P.sy = s * .25; P.hyw = -P.sy * .6; P.oz = .25 * k; stance(P, k);
     lim(P, 1, 1, (-.15 + s * .32) * k, (1.25 + q * .15) * k, .65 * k, -.6, -1, -.3); lunge(P); grip(P, 1, s * .8, .3 + q * .2, .9);
     if (c.two > .01) P.two = c.two * .7; else guardL(P, k);
+  },
+  w_aimbow(P, t, c) { bowPose(P, c, .1, 0); },        // aiming a bow: raised, the arrow nocked, the string barely taken
+  w_bowdraw(P, t, c) { bowPose(P, c, bowDrawAt(t), Math.max(0, t - BOW.nock - BOW.pull)); },
+  w_loose(P, t, c) {                                  // the release: the drawing hand springs back past the cheek and opens, the bow arm follows through
+    const k = c.k, u = Math.min(1, t / .08), back = Math.min(1, t / .2);
+    P.sy = -.5 * (1 - back * .6); P.hyw = -P.sy * .85; P.open = 1;
+    lim(P, 1, 1, -.12 * k, (1.45 - .03 * u) * k, .66 * k, -.6, -.4, -.3); grip(P, 1, 0, 1, .12);
+    lim(P, 0, 1, (.06 + .1 * u) * k, (1.52 + .03 * u) * k, (.1 - .14 * u) * k, .6, -1, -.3);
   },
   w_wind(P, t, c) {                                   // the Smash's raised moment held, the arms trembling as the charge grows
     const W = WK.smash; wSwing(P, Math.min(t, .13), c, W.h, W.g, W.sy, W.sp); P.sy += Math.sin(c.time * 31) * .025 * Math.min(1, t);
@@ -1148,6 +1167,7 @@ export async function createFighterModel(opts) {
       pairPass(dt, s, a);
       // the held prop: carried in its rest direction unless a pose points it
       if (carry && gripW < .99) alignGrip(_v.fromArray(carry).normalize(), (1 - gripW) * .9);      // the relic or the chosen weapon rests along its carry direction
+      if (wMesh && wMesh.str) bowFrame(a, +s.at || 0);
       group.updateMatrixWorld(true);
       if (patchMat.visible) { chestB.getWorldQuaternion(_q).multiply(chestRestInv); patch.quaternion.copy(_q); chestB.getWorldPosition(_v); patch.position.copy(_v.sub(group.position)).applyQuaternion(_q2.copy(group.quaternion).invert()); patch.quaternion.premultiply(_q2); _v.set(0, .06, -.165).applyQuaternion(patch.quaternion); patch.position.add(_v); patch.rotateY(Math.PI); }
       flashT = Math.max(0, flashT - dt); if (skin.setRage) skin.setRage(rageS); skin.update(dt, s, flashT * 6);
@@ -1183,6 +1203,20 @@ export async function createFighterModel(opts) {
     handR.add(b.group); wMesh = b;
   };
   model.weaponMesh = () => wMesh;
+  // the bow, each frame: turned about its grip so the limbs face where he faces and the string is on his side (the fist's own roll is the clip's),
+  // and the string pulled to the drawing (left) hand while he draws or holds the aim, else straight between the tips
+  const bwY = new THREE.Vector3(0, 1, 0), bwA = new THREE.Vector3(), bwZ = new THREE.Vector3(), bwF = new THREE.Vector3(), bwC = new THREE.Vector3(), bwQ = new THREE.Quaternion(), bwN = new THREE.Vector3();
+  function bowFrame(act, t) {
+    const g = wMesh.group; g.quaternion.copy(wGrip.q); group.updateMatrixWorld(true);
+    bwA.set(0, 1, 0).transformDirection(g.matrixWorld); bwZ.set(0, 0, 1).transformDirection(g.matrixWorld); bwF.set(0, 0, 1).transformDirection(group.matrixWorld);
+    bwF.addScaledVector(bwA, -bwF.dot(bwA));
+    if (bwF.lengthSq() > 1e-4) { bwF.normalize(); g.quaternion.multiply(bwQ.setFromAxisAngle(bwY, Math.atan2(bwC.crossVectors(bwZ, bwF).dot(bwA), bwZ.dot(bwF)))); g.updateMatrixWorld(true); }
+    // the draw: the bend of the limbs; the nock follows the drawing hand while it holds the string, else it hangs where the draw puts it
+    const d = act === 'w_bowdraw' ? bowDrawAt(t) : act === 'w_aimbow' ? .1 : act === 'w_draw' ? (t < .3 ? t / .3 : t < .36 ? 1 : 0) : 0, s2 = wMesh.str;
+    bwN.copy(s2.rest); bwN.z -= .55 * d;
+    if (act === 'w_draw' || act === 'w_aimbow' || act === 'w_bowdraw') { hands[0].getWorldPosition(bwC); g.worldToLocal(bwC); if (bwC.z < s2.rest.z && bwC.distanceTo(s2.rest) < .9) bwN.copy(bwC); }      // only behind the bow, never through it
+    setString(THREE, s2, bwN, d, !(act === 'w_loose' || (act === 'w_draw' && t > .33)));      // the arrow is gone from the string once loosed
+  }
   const dispose0 = model.dispose; model.dispose = () => { if (wMesh) { handR.remove(wMesh.group); wMesh = null; } dispose0(); };
   if (opts.weapon) model.setWeapon(opts.weapon);
   return model;

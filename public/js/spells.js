@@ -423,6 +423,7 @@ export function createSpells(ctx) {
     const id = nextCastId(f);
     const e = { id, f: f.id, n: f.num | 0, team: Number.isInteger(f.team) ? f.team : -1, el, s: slot, ts: now(),
       x: b.x, y: b.y, z: b.z, ox, oy, oz, dx, dy, dz, tx, ty, tz, pow: clamp(o.pow | 0, 1, 3), k: clamp(o.n | 0, 0, 2) };
+    if (slot === 'primary' && fin(o.dr) && o.dr >= 0) e.dr = Math.round(clamp(o.dr, 0, 1) * 100) / 100;      // a drawn bow: how far (BOW_SHOT)
     if (A.range) {                                // placed things: clamp to range, measured from the feet
       const hx = e.tx - b.x, hz = e.tz - b.z, d = Math.sqrt(hx * hx + hz * hz);
       if (d > A.range) { const k = A.range / d; e.tx = b.x + hx * k; e.tz = b.z + hz * k; const g = ground(e.tx, e.tz, Math.max(e.ty, b.y) + 2); e.ty = fin(g) ? g : b.y; }
@@ -580,6 +581,8 @@ export function createSpells(ctx) {
 
   // a person's heavy weapon blow held past the heavy's t2 / t3 (player.js wCharge): the Double Smash (CH_K) lands harder, and full it breaks a guard
   const CH_K = 11, MELEE_CH = [1, 1.3, 1.7], CH_GUARD = .4;
+  // a hand-drawn arrow (player.js loose, e.dr = the draw 0..1): speed x (sp0 + sp1 d), damage x (dm0 + dm1 d): a snatched arrow is slow and light, a full draw fast and hard
+  const BOW_SHOT = { sp0: .55, sp1: .75, dm0: .5, dm1: 1.7 };
   function melee(f, o) {
     if (!f || !f.b || !EL[f.el]) return 0;
     o = o || {};
@@ -1034,6 +1037,7 @@ export function createSpells(ctx) {
     if (!num(e.dx, -1.01, 1.01) || !num(e.dy, -1.01, 1.01) || !num(e.dz, -1.01, 1.01)) return false;
     if (Math.abs(Math.hypot(e.dx, e.dy, e.dz) - 1) > 0.1) return false;
     if (!Number.isInteger(e.pow) || e.pow < 1 || e.pow > 3) return false;
+    if (e.dr !== undefined && !(e.s === 'primary' && num(e.dr, 0, 1))) return false;      // a bow's draw, 0..1, on an arrow only
     if (e.s === 'wrath') {                            // up to n strikes, each a target in reach and a source (finite, near the target)
       const A = EL[e.el].wrath, w = e.w, wv = e.wv;
       if (!Array.isArray(w) || !Array.isArray(wv) || !wv.length || wv.length > A.n || w.length !== wv.length * 6) return false;
@@ -1100,9 +1104,10 @@ export function createSpells(ctx) {
     if ((el === 'storm' || el === 'shade') && e.s !== 'primary' && e.s !== 'heavy') castDeva(e, A, hx, hz, ty);
     else switch (e.s) {
       case 'primary': {
-        const cr = byId(e.f), bw = cr ? bowOf(el, validWeapon(el, cr.weapon)) : null, sp = A.speed * (bw ? bw.speed : 1), dm = (e.k === 2 ? A.dmg3 : A.dmg) * (bw ? bw.dmg : 1);      // the bow-wielder's arrows (weapons.js)
+        const cr = byId(e.f), bw = cr ? bowOf(el, validWeapon(el, cr.weapon)) : null, dr = bw && fin(e.dr) ? e.dr : -1;      // the bow-wielder's arrows (weapons.js); drawn by hand, the draw sets their power
+        const sp = A.speed * (bw ? bw.speed : 1) * (dr >= 0 ? BOW_SHOT.sp0 + BOW_SHOT.sp1 * dr : 1), dm = (e.k === 2 ? A.dmg3 : A.dmg) * (bw ? bw.dmg : 1) * (dr >= 0 ? BOW_SHOT.dm0 + BOW_SHOT.dm1 * dr : 1);
         s = mkShot(id, el, A.kind, ow, tm, 1, e.ox, e.oy, e.oz, e.dx * sp, e.dy * sp, e.dz * sp, A.r, A.life, bw ? Math.round(dm * 10) / 10 : dm, A.kb);
-        if (s) { s.st = A.status; s.slot = 'primary'; if (bw) s.bw = 1; if (A.jump && e.k === 2) { s.jd = A.jump; s.jr = A.jumpR; } }
+        if (s) { s.st = A.status; s.slot = 'primary'; if (bw) { s.bw = 1; s.wp = 'dhanush'; } if (A.jump && e.k === 2) { s.jd = A.jump; s.jr = A.jumpR; } }
         break;
       }
       case 'heavy': {
@@ -1112,6 +1117,10 @@ export function createSpells(ctx) {
           s = mkShot(id, el, A.kind, ow, tm, p, e.ox, e.oy, e.oz, bal.vx, bal.vy, bal.vz, A.r[p], Math.max(A.life, bal.T + 1.5), A.dmg[p], A.kb[p]);
           if (s) s.g = SHOT_G;
         } else s = mkShot(id, el, A.kind, ow, tm, p, e.ox, e.oy, e.oz, e.dx * A.speed, e.dy * A.speed, e.dz * A.speed, A.r[p], A.life, A.dmg[p], A.kb[p]);
+        // an armed caster's heavy is his weapon thrown, loaded with the element (docs/CONTROLS.md): vfx.js draws the weapon in it (s.wp, from the caster's own record);
+        // the relics whose heavy already is the relic (Vajra Throw, Kaladanda) draw nothing more
+        const cw = byId(e.f), wid = cw ? validWeapon(el, cw.weapon) : null;
+        if (s && wid && !(wid === A.kind)) s.wp = wid;
         if (s) { s.st = A.status[p]; s.splash = A.splash[p]; s.sdmg = A.splashDmg[p]; s.vsBuild = A.vsBuild || 1; s.slot = 'heavy'; if (A.jump && A.jump[p]) { s.jd = A.jump[p]; s.jr = A.jumpR; } }
         break;
       }

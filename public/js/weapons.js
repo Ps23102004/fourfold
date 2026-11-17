@@ -122,3 +122,9 @@ export function swingOf(el, id, k) {
 // the bow's ranged Strike (draw to the cheek and loose), or null
 export const drawAct = (el, id) => (bowOf(el, id) ? 'w_draw' : null);
 export const handsOf = (el, id) => rec(el, id).two || 0;
+// ---- the bow drawn by hand (docs/CONTROLS.md, people's R2): nock, then the string comes back over `pull` s (draw 0 -> 1); held at full draw the
+// element loads into the arrow over `load` s while focus drains `drain` a second. Let go: draw < 1 a plain arrow whose speed and damage follow the draw
+// (spells.js BOW_SHOT), load >= .5 the fire (element) arrow, load 1 three of them. The fighter's pose and the bow's bend read the draw off the act's time.
+export const BOW = { nock: .12, pull: .55, load: .8, drain: 7 };
+export const bowDrawAt = (t) => Math.min(1, Math.max(0, (t - BOW.nock) / BOW.pull));
+export const bowLoadAt = (t) => Math.min(1, Math.max(0, (t - BOW.nock - BOW.pull) / BOW.load));

@@ -6,7 +6,7 @@ import { moveBody, raycast, GRAVITY } from './physics.js';
 import * as ELS from './elements.js';
 import { newInput, rumble } from './input.js';
 import { createCombo } from './combo.js';
-import { validWeapon, timeMul, reachAdd, flurryMax, bowOf, REACH_MIN, swingOf, drawAct } from './weapons.js';
+import { validWeapon, timeMul, reachAdd, flurryMax, bowOf, REACH_MIN, swingOf, drawAct, BOW, bowDrawAt, bowLoadAt } from './weapons.js';
 import { comboWindowLeft, bufferFull } from './wmath.js';
 
 const { EL, powOf, chargeOf } = ELS;
@@ -116,13 +116,16 @@ export function attachController(ctx, f) {
   // people's buttons (docs/CONTROLS.md): fDown / sDown when fire / strong went down; chFire: this charge is the held shot; wCharge: a heavy weapon blow winding up
   // (wChargeT s), chNext / pendCh: its charge level (1, 2) for the blow; bufK: the blow index a buffered press keeps (-2 a shot); airAlt: the air whiffs alternate
   let fDown = -1, fHeldP = false, chFire = false, sDown = -1, wCharge = false, wChargeT = 0, chNext = 0, pendCh = 0, bufK = -1, airAlt = 0;
+  let volNext = false, pendVol = false;
+  let bowT = -1, bowQ = false, drNext = -1, pendDr = -1;      // a person's bow: seconds since the nock (-1 not drawing), R2 pressed while busy (draws when free), the draw the next arrow carries      // the charged shot of an armed person: the weapon's divine copies (release() casts the extra ones)
 
   const setAct = (a, wind = 0) => { f.act = a; f.at = 0; f.wind = wind; };
   // why a press did nothing, for the person at the keys (bots and remote copies say nothing): a refusal must not look like a broken button
   const tell = (t) => { if (f === ctx.me && !f.bot && ctx.hud && ctx.hud.toast) ctx.hud.toast(t, 1); };
   const label = (slot) => (kit[slot] && kit[slot].name) || slot;
   // the act a fighter falls back to when nothing else is going on
-  const rest = () => (st.held > 0 ? 'held' : st.hold > 0 ? 'hold' : st.fly ? (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz > 6 ? 'fly' : 'hover') : 'idle');
+  const bowW = () => !!bowOf(f.el, validWeapon(f.el, f.weapon));
+  const rest = () => (st.held > 0 ? 'held' : st.hold > 0 ? 'hold' : st.fly ? (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz > 6 ? 'fly' : 'hover') : !f.bot && inp.aim && bowW() ? 'w_aimbow' : 'idle');      // aiming a bow: it stays raised and drawn
   const idle = () => { const r = rest(); if (f.act !== r) setAct(r); };
   const can = () => f.alive && st.frozen <= 0 && st.stun <= 0 && st.down <= 0 && st.held <= 0 && thrown <= 0 && knockT <= 0 && !ctx.frozen && !self && !mantle && st.fin <= 0 && st.finv <= 0 && awakeT <= 0;
   const fwdX = () => Math.sin(f.yaw), fwdZ = () => Math.cos(f.yaw);
@@ -312,7 +315,7 @@ export function attachController(ctx, f) {
   function finEnd() { st.fin = st.finv = 0; finBy = finV = ''; f.fk = -1; if (f.alive) { st.inv = 0; idle(); } }
   // ---- emotes (ROUND4.md section 5): four per deva, the act only
   function playEmote(n) { const L = Array.isArray(kit.emotes) && kit.emotes.length ? kit.emotes : EMOTES; emoteE = L[clamp(n | 0, 0, L.length - 1)] || EMOTES[0]; setAct(emoteE.act || 'em_pranam'); }
-  function cancel() { charging = false; wCharge = false; f.charge = 0; pending = null; self = null; grabT = 0; mantle = null; chan = null; mq.length = 0; }
+  function cancel() { bowT = -1; bowQ = false; charging = false; wCharge = false; f.charge = 0; pending = null; self = null; grabT = 0; mantle = null; chan = null; mq.length = 0; }
   function endFly() { if (st.fly) { st.fly = 0; flyHold = 0; if (f.act === 'fly' || f.act === 'hover') setAct('idle'); } }
   function breakHold() {          // the holder lets go (hit, frozen, dead, cancelled): the victim's client frees itself
     if (st.hold <= 0 && !heldId) return;
@@ -435,7 +438,7 @@ export function attachController(ctx, f) {
     f.focus -= cost; castIdle = 0; if (slot === 'ult') f.ult = 0;
     if (slot === 'primary') { lastChain = k >= 0 && k <= 3; if (k < 0) strN = strT < .75 ? (strN + 1) % 3 : 0; strT = 0; }
     if (slot === 'move' && a.self && a.self.charges) { moveCh--; } else if (k < 0) f.cds[slot] = fin(a.cd, 1) * (slot === 'primary' && validWeapon(f.el, f.weapon) && bowOf(f.el, f.weapon) ? bowOf(f.el, f.weapon).cd : 1);      // the bow draws a little slower, the arrow hits harder (spells.js)      // blows are paced by their own windup and recovery, not the slot's cooldown
-    pendSlot = slot; pendPow = pow; pendN = k >= 0 ? k : strN; pendK = k; pending = a; pendCh = k === 11 ? chNext : 0; chNext = 0;
+    pendSlot = slot; pendPow = pow; pendN = k >= 0 ? k : strN; pendK = k; pending = a; pendCh = k === 11 ? chNext : 0; chNext = 0; pendVol = slot === 'heavy' && volNext; pendDr = slot === 'primary' ? drNext : -1;
     if (k >= 0) {                                         // a blow by hand or foot
       const B = blow(k); pendT = B.windup; busyT = B.windup + B.recover;
       const ram = RAM && k === RAM.k; if (ram) superT = B.windup + .4;      // the Ram is armoured: no stagger, no push while it runs
@@ -479,11 +482,33 @@ export function attachController(ctx, f) {
       if (d > a.range) { _o.tx = b.x + rx / d * a.range; _o.tz = b.z + rz / d * a.range; }
     }
     _o.pow = slot === 'heavy' ? pendPow : slot === 'primary' ? 1 : 3; _o.n = pendN;
-    _o.v = chan && chan.slot === slot ? chan.v : '';
-    ctx.spells.cast(f, slot, _o); _o.v = '';
+    _o.v = chan && chan.slot === slot ? chan.v : ''; _o.dr = slot === 'primary' ? pendDr : -1;
+    ctx.spells.cast(f, slot, _o); _o.v = ''; _o.dr = -1;
+    if (slot === 'heavy' && pendVol) volley();
     const bf = BUFF[f.el]; if (bf && bf[0] === slot) st[bf[1]] = Math.max(st[bf[1]], fin(a.dur, bf[2]));
     if (f === ctx.me) { ctx.fx && ctx.fx.addShake(slot === 'primary' ? .04 : slot === 'heavy' ? .12 + .08 * pendPow : .25); rumble(slot === 'primary' ? .2 : .6, slot === 'primary' ? 40 : 120); }
     if (slot === 'heavy') { b.vx -= _o.dx * (1.5 + pendPow); b.vz -= _o.dz * (1.5 + pendPow); }      // recoil
+  }
+  // the charged shot of an armed person (docs/CONTROLS.md): the weapon's divine copies, loaded with the element, in a fan round the aimed one.
+  // A bow looses 3 arrows (5 at full charge), every other weapon 1 copy (3 at full charge). The extra ones are the heavy at power 2 (spells.js draws the weapon in each)
+  function volley() {
+    pendVol = false;
+    const bow = bowW(), n = pendPow >= 3 ? 2 : 0, stp = bow ? .085 : .13;
+    const ox = _o.ox, oz = _o.oz, tx = _o.tx, tz = _o.tz, dx = _o.dx, dz = _o.dz, rx = tx - ox, rz = tz - oz;
+    for (let i = 1; i <= n; i++) {
+      const a = stp * Math.ceil(i / 2) * (i % 2 ? 1 : -1), c = Math.cos(a), sn = Math.sin(a);
+      _o.dx = dx * c + dz * sn; _o.dz = -dx * sn + dz * c; _o.tx = ox + rx * c + rz * sn; _o.tz = oz - rx * sn + rz * c; _o.pow = 2;
+      ctx.spells.cast(f, 'heavy', _o);
+    }
+    _o.dx = dx; _o.dz = dz; _o.tx = tx; _o.tz = tz;
+  }
+  // let go of a drawn bow (d: the draw 0..1, L: the load 0..1): a plain arrow at the draw's power, past half a load the element arrow, a full load three
+  function loose(d, L) {
+    bowT = -1; bowQ = false; f.charge = 0;
+    let ok = false;
+    if (L >= .5) { volNext = true; ok = begin('heavy', L >= 1 && f.focus >= fin(kit.heavy.cost3) ? 3 : 2); volNext = false; }
+    if (!ok) { drNext = L > 0 ? 1 : d; begin('primary', 2, SHOT); drNext = -1; }      // no focus or the heavy cooling down: still the full-power arrow
+    if (pending) setAct('w_loose', pendT); else idle();
   }
   // the throw winds up first (the clip's release moment), still holding; hurl() lets go
   function throwNow() {
@@ -567,7 +592,7 @@ export function attachController(ctx, f) {
     if (!dot && raw >= 3) {
       f.model && f.model.flash();
       // light hits sting but do not interrupt: only a real blow (8+) staggers, breaks a charge, a flight or a hold. Otherwise the fastest strings would stun-lock
-      if (raw >= (st.rage > 0 ? RAGE.stagger : 8) && !tough) { endFly(); breakHold(); chan = null; mq.length = 0; if (!armor) { charging = false; wCharge = false; f.charge = 0; pending = null; grabT = 0; if (st.down <= 0 && st.frozen <= 0 && st.held <= 0) { setAct(Math.random() < .5 ? 'hurt' : 'hurtHead'); st.stun = Math.max(st.stun, .2); } } }
+      if (raw >= (st.rage > 0 ? RAGE.stagger : 8) && !tough) { endFly(); breakHold(); chan = null; mq.length = 0; if (!armor) { charging = false; wCharge = false; bowT = -1; f.charge = 0; pending = null; grabT = 0; if (st.down <= 0 && st.frozen <= 0 && st.held <= 0) { setAct(Math.random() < .5 ? 'hurt' : 'hurtHead'); st.stun = Math.max(st.stun, .2); } } }
       else if (!pending && !charging && !self && !st.guard && (f.act === 'idle' || f.act === 'hover') && st.down <= 0) setAct('hurt');
       if (f === ctx.me) { rumble(Math.min(1, .3 + dmg / 30), 160); ctx.fx && ctx.fx.addShake(Math.min(.6, .1 + dmg / 50)); ctx.hud && ctx.hud.hurtFrom && ctx.hud.hurtFrom(Math.atan2(-kx, -kz) - f.yaw); }
       ctx.sfx && ctx.sfx.play('hurt', f === ctx.me ? 1 : .5);
@@ -733,7 +758,7 @@ export function attachController(ctx, f) {
     const t2 = fin(kit.heavy.charge && kit.heavy.charge.t2, .25), t3 = fin(kit.heavy.charge && kit.heavy.charge.t3, 1);
     // a person's R2 held past a tap charges the heavy shot: the same charge as the Heavy, but let go it is always the shot, never a blow (docs/CONTROLS.md)
     if (inp.fire && !prev.fire) fDown = clock; else if (!inp.fire) fDown = -1;
-    const fHeld = fDown >= 0 && clock - fDown >= t2, hvNow = inp.heavy || fHeld, hvPrev = prev.heavy || fHeldP; fHeldP = fHeld;
+    const bowP = !f.bot && bowW(), fHeld = !bowP && fDown >= 0 && clock - fDown >= t2, hvNow = inp.heavy || fHeld, hvPrev = prev.heavy || fHeldP; fHeldP = fHeld;
     if (inp.heavy && !prev.heavy) hDown = clock;
     if (!inp.heavy && prev.heavy && clock - hDown < t2 && self && self.type === 'dodge') hTapQ = clock;
     if (inp.strong && !prev.strong) sDown = clock;
@@ -751,9 +776,22 @@ export function attachController(ctx, f) {
       else if (st.guard && SLOTS.some((k) => k !== 'primary' && k !== 'heavy' && inp[k] && !prev[k])) tell('Guarding: let go of guard to use a power');
       if (!st.guard) {
         // heavy: hold to grow, release to throw; a tap with a foe in reach is the power palm
+        // a person's bow (docs/CONTROLS.md): R2 down nocks and draws (the pose and the bend follow the act's time), held at full draw the element loads and
+        // focus drains, let go (or out of focus) looses at the draw's power. Pressed during a blow, the draw starts when the blow is over, if still held
+        if (bowP && inp.fire && !prev.fire) bowQ = true;
+        if (!inp.fire) bowQ = false;
+        if (bowP && bowQ && bowT < 0 && !charging && !wCharge && !pending && busyT <= 0) { bowQ = false; bowT = 0; setAct('w_bowdraw'); }
+        if (bowT >= 0) {
+          bowT += dt; castIdle = 0;
+          const d = bowDrawAt(bowT), L = bowLoadAt(bowT);
+          if (d >= 1) f.focus = Math.max(0, f.focus - BOW.drain * dt);
+          f.charge = .5 * d + .5 * L;
+          if (f.act !== 'w_bowdraw') bowT = -1;      // something else took the body (a dodge, a blow): the draw is lost
+          else if (!inp.fire || (d >= 1 && f.focus <= 0)) loose(d, L);
+        }
         if (hvNow && !hvPrev) { hWant = true; if (f.focus < kit.heavy.cost) tell('Not enough focus: ' + label('heavy') + ' needs ' + kit.heavy.cost); }
         if (!hvNow) hWant = false;
-        if (hWant && !charging && !wCharge && !pending && f.cds.heavy <= 0 && f.focus >= kit.heavy.cost && busyT <= 0) { hWant = false; charging = true; chFire = fHeld && !inp.heavy; chargeT = chFire ? t2 : 0; setAct('charge'); }      // pressed during a blow and still held: the charge starts when the blow is over
+        if (hWant && !charging && !wCharge && !pending && f.cds.heavy <= 0 && f.focus >= kit.heavy.cost && busyT <= 0) { hWant = false; charging = true; chFire = fHeld && !inp.heavy; chargeT = chFire ? t2 : 0; setAct(chFire && validWeapon(f.el, f.weapon) ? (bowW() ? 'w_aimbow' : 'w_wind') : 'charge'); }      // a person's shot held with a weapon: the element loads into the weapon (the bow drawn, others raised)      // pressed during a blow and still held: the charge starts when the blow is over
         // a person's heavy weapon blow held (Triangle / right mouse): the weapon is raised and winds up; let go and it comes down, the Double Smash
         // at x1.3 past t2 and x1.7 (and a guard break) past t3, spells.js MELEE_CH. A tap is a string token (strongTap)
         if (!wCharge && !charging && inp.strong && sDown >= 0 && clock - sDown >= t2 && !pending && busyT <= 0 && !mq.length && b.onGround && sp('melee')) { wCharge = true; wChargeT = t2; cm.reset(); flurry = flPlayed = 0; setAct('w_wind'); }
@@ -762,7 +800,7 @@ export function attachController(ctx, f) {
           if (!hvNow) {
             charging = false; f.charge = 0;
             let pow = powOf(chargeT, f.el); if (pow >= 3 && f.focus < kit.heavy.cost3) pow = 2;
-            if (chFire) begin('heavy', Math.max(2, pow)); else if (chargeT < t2) heavyTap(true, pow); else { cm.reset(); begin('heavy', pow); }
+            if (chFire) { volNext = !!validWeapon(f.el, f.weapon); begin('heavy', Math.max(2, pow)); volNext = false; } else if (chargeT < t2) heavyTap(true, pow); else { cm.reset(); begin('heavy', pow); }
           }
         } else if (wCharge) {
           wChargeT += dt; f.charge = chargeOf(wChargeT, f.el); castIdle = 0;
@@ -775,8 +813,8 @@ export function attachController(ctx, f) {
           // Strike: each press is a token (held, it repeats at the pace of the blows, or of the ranged string's cooldown)
           if (inp.primary && (!prev.primary || (f.cds.primary <= 0 && busyT <= 0 && !mq.length && !flurry))) { const k = strikeTok(); if (k !== -3) begin('primary', 2, k); }      // -3: a Flurry press, played below
           // a person's light blow (Square / left mouse): the same tokens, but the weapon always swings, in reach or not; R2 is the shot, never a blow
-          if (inp.light && (!prev.light || (busyT <= 0 && !mq.length && !flurry))) { const k = strikeTok(true); if (k !== -3) begin('primary', 2, k); }
-          if (inp.fire && !prev.fire) begin('primary', 2, SHOT);
+          if (bowT < 0 && inp.light && (!prev.light || (busyT <= 0 && !mq.length && !flurry))) { const k = strikeTok(true); if (k !== -3) begin('primary', 2, k); }
+          if (!bowP && inp.fire && !prev.fire) begin('primary', 2, SHOT);
           if (inp.kick && !prev.kick) { const k = kickTok(); if (k !== -4) begin('primary', 2, k); }
           if (inp.shape && !prev.shape) begin('shape');
           if (inp.move && !prev.move) begin('move');
@@ -802,7 +840,7 @@ export function attachController(ctx, f) {
     }
     if (pending && !self) { pendT -= dt; if (pendT <= 0) release(); }
     if (chan) channelTick(dt);
-    if (!pending && !chan && !charging && !wCharge && !self && !mantle && thrown <= 0 && !st.guard && grabT <= 0 && busyT <= -.12 && st.down <= 0 && !locked && st.fin <= 0 && !isEm(f.act) && f.act !== 'hurt' && f.act !== 'hurtHead') idle();
+    if (!pending && !chan && !charging && !wCharge && bowT < 0 && !self && !mantle && thrown <= 0 && !st.guard && grabT <= 0 && busyT <= -.12 && st.down <= 0 && !locked && st.fin <= 0 && !isEm(f.act) && f.act !== 'hurt' && f.act !== 'hurtHead') idle();
     if ((f.act === 'hurt' || f.act === 'hurtHead') && f.at > .32) idle();
     if (isEm(f.act) && (Math.hypot(inp.mx, inp.mz) > .3 || (inp.jump && !prev.jump) || (!emoteE.loop && f.at > fin(emoteE.dur, 4)))) idle();      // Dhyana loops until he moves
 
@@ -818,7 +856,7 @@ export function attachController(ctx, f) {
     let wx = 0, wz = 0;
     if (ml > .05) { wx = -inp.mz * fwdX() - inp.mx * fwdZ(); wz = -inp.mz * fwdZ() + inp.mx * fwdX(); }
     const buff = (st.blaze > 0 ? 1.15 : 1) * (st.armor > 0 ? .85 : 1) * (st.veil > 0 ? 1.2 : 1) * (st.mantle > 0 ? 1.1 : 1) * (st.rage > 0 ? RAGE.speed : 1);
-    const slow = Math.min(f.env.slow, st.chill > 0 ? .55 : 1, st.slow > 0 ? .55 : 1) * (charging || wCharge ? .55 : st.guard ? .45 : holding ? .45 : pending ? .8 : inp.aim ? .75 : 1) * buff;
+    const slow = Math.min(f.env.slow, st.chill > 0 ? .55 : 1, st.slow > 0 ? .55 : 1) * (charging || wCharge ? .55 : bowT >= 0 ? .6 : st.guard ? .45 : holding ? .45 : pending ? .8 : inp.aim ? .75 : 1) * buff;
     const e = f.env;
     let flyTop = Infinity;
     if (mantle) {                                          // up the face first, then over the lip
@@ -902,7 +940,7 @@ export function attachController(ctx, f) {
       if (d < min && Math.abs(o.b.y - b.y) < 1.7) { if (d < .02) { b.x += Math.cos(f.num * 1.7) * .1; b.z += Math.sin(f.num * 1.7) * .1; } else { const k = (min - d) * .5 / d; b.x += ox * k; b.z += oz * k; } }
     }
     // focus (none back while flying) and the fall into the clouds
-    if (!st.fly && !flewAir) f.focus = Math.min(100, f.focus + Math.max(practice ? PRACTICE.focus : 0, (castIdle > 1.5 ? 26 : 14) * (e.water && f.el === 'water' ? 1.5 : 1) * (st.rage > 0 ? RAGE.focus : 1)) * dt);
+    if (!st.fly && !flewAir && bowT < 0) f.focus = Math.min(100, f.focus + Math.max(practice ? PRACTICE.focus : 0, (castIdle > 1.5 ? 26 : 14) * (e.water && f.el === 'water' ? 1.5 : 1) * (st.rage > 0 ? RAGE.focus : 1)) * dt);
     if (b.y < ctx.arena.killY) ko(lastByT < 6 ? lastBy : null);
     // lava (ROUND3.md section 4): standing or wading in it burns, 6 per second in all (4 from the lava, 2 from the burn it keeps lit); flying over it is safe
     if (f.alive && inHaz(ctx.arena.lava, true)) { st.burn = Math.max(st.burn, 1); if ((lavaT += dt) >= .25) { lavaT -= .25; f.hurt(1, 0, 0, 0, { el: 'fire', kind: 'dot', status: { burn: 1.5 } }); } } else lavaT = 0;

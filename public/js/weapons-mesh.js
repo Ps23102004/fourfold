@@ -83,13 +83,23 @@ const BUILD = {
     return { parts, len: .74 };
   },
   dhanush(THREE) {
-    // the bow stands along the shaft, limbs curving toward +Z, the string a straight line behind the grip; a nocked arrow lies along the grip
-    const limb = (s) => tube(THREE, [[0, s * .04, 0], [0, s * .22, .05], [0, s * .42, .06], [0, s * .56, .02]], .036);
-    const string = cyl(THREE, .008, .008, -.56, .56, 4);
-    const arrow = new THREE.CylinderGeometry(.008, .008, .72, 6).rotateX(Math.PI / 2).translate(0, .02, .1);
-    return { parts: [[cyl(THREE, .03, .03, -.08, .08), 'wood'], [limb(1), 'wood'], [limb(-1), 'wood'], [string, 'rope'], [arrow, 'wood'],
-      [cone(THREE, .02, 0, .06, 6).rotateX(Math.PI / 2).translate(0, .02, .5), 'steel'], [new THREE.SphereGeometry(.02, 6, 6).translate(0, .57, .02), 'gold'], [new THREE.SphereGeometry(.02, 6, 6).translate(0, -.57, .02), 'gold'],
-      [new THREE.SphereGeometry(.024, 8, 6).translate(0, 0, .02), 'glow']], len: .6 };
+    // a recurve bow standing along the shaft: a wrapped grip, limbs that bow toward +Z (the target) and flick back at the gold tips. The string is not a
+    // part: buildWeapon adds it as two live segments from the tips to the nock, so fighter.js can pull it back to the drawing hand
+    // each limb is one tube with a morph target: the same tube fully drawn (tips pulled back toward him and in), so fighter.js bends it with the draw
+    const limb = (s) => {
+      const g = tube(THREE, [[0, s * .05, .01], [0, s * .24, .07], [0, s * .44, .08], [0, s * .58, .03], [0, s * .66, -.03]], .03, 28, 7);
+      const d = tube(THREE, [[0, s * .05, .01], [0, s * .23, .05], [0, s * .41, .01], [0, s * .53, -.08], [0, s * .58, -.17]], .03, 28, 7);
+      g.morphAttributes.position = [d.attributes.position]; g.morphAttributes.normal = [d.attributes.normal]; return g;
+    };
+    const arrow = new THREE.CylinderGeometry(.009, .009, .8, 6).rotateX(Math.PI / 2).translate(0, .02, .34);      // its nock end at the string (z -.06), sliding back with it
+    return { parts: [[cyl(THREE, .036, .036, -.1, .1), 'rope'], [limb(1), 'wood', 'limb'], [limb(-1), 'wood', 'limb'], [cyl(THREE, .04, .04, .08, .12), 'gold'], [cyl(THREE, .04, .04, -.12, -.08), 'gold'], [arrow, 'wood', 'arrow'],
+      [cone(THREE, .024, 0, .08, 6).rotateX(Math.PI / 2).translate(0, .02, .74), 'steel', 'arrow'], [new THREE.SphereGeometry(.028, 8, 6).translate(0, 0, .03), 'glow']], len: .66, str: [[0, .66, -.03], [0, -.66, -.03], [0, 0, -.06], [0, .58, -.17], [0, -.58, -.17]] };
+  },
+  // a thrown arrow (the bow's shots and volleys, vfx.js): a shaft along +Y, the head at the top, three fletches at the bottom
+  arrow(THREE) {
+    const parts = [[cyl(THREE, .012, .012, -.5, .45, 6), 'wood'], [cone(THREE, .035, .45, .6, 6), 'steel'], [cyl(THREE, .016, .016, -.3, -.26, 6), 'gold']];
+    for (let i = 0; i < 3; i++) parts.push([new THREE.BoxGeometry(.004, .16, .05).translate(0, -.42, .03).rotateY(i * Math.PI * 2 / 3), 'glow']);
+    return { parts, len: .6 };
   },
   vajra(THREE) {
     // Indra's thunderbolt: a ribbed gold grip, and at each end four prongs that curve in to meet at a point; the glow runs up the middle spike
@@ -126,7 +136,28 @@ export function buildWeapon(THREE, id, glow = 0xffffff) {
   let C = cache.get(id);
   if (!C) { C = make(THREE); cache.set(id, C); }
   const M = mats(THREE, glow), group = new THREE.Group(); group.name = 'weapon:' + id;
-  for (const [g, mn] of C.parts) { const m = new THREE.Mesh(g, M[mn]); m.castShadow = false; m.matrixAutoUpdate = false; m.updateMatrix(); group.add(m); }
-  return { group, tip: new THREE.Vector3(0, C.len, 0), len: C.len };
+  const limbs = [], arrows = [];
+  for (const [g, mn, tag] of C.parts) { const m = new THREE.Mesh(g, M[mn]); m.castShadow = false; m.matrixAutoUpdate = false; m.updateMatrix(); group.add(m); if (tag === 'limb') limbs.push(m); if (tag === 'arrow') arrows.push(m); }
+  let str = null;      // a bowstring: two segments (unit length along +Y, scaled each frame) from the tips to the nock
+  if (C.str) {
+    strGeo = strGeo || new THREE.CylinderGeometry(.008, .008, 1, 4).translate(0, .5, 0);
+    const seg = () => { const m = new THREE.Mesh(strGeo, M.rope); m.castShadow = false; group.add(m); return m; };
+    const V = (i) => new THREE.Vector3().fromArray(C.str[i]);
+    str = { a: V(0), b: V(1), rest: V(2), a0: V(0), b0: V(1), a1: V(3), b1: V(4), m: [seg(), seg()], limbs, arrows };
+    setString(THREE, str, str.rest);
+  }
+  return { group, tip: new THREE.Vector3(0, C.len, 0), len: C.len, str };
 }
-export const WEAPON_BODIES = Object.keys(BUILD);
+let strGeo = null;
+const _sq = { v: null };
+// lays the bowstring of a buildWeapon result from its two tips to the nock (the group's local frame)
+// draw 0..1 (optional): bends the limbs and moves the tips the string hangs from
+export function setString(THREE, str, nock, draw = -1, arrow = true) {
+  if (str && str.arrows) for (const m of str.arrows) m.visible = arrow;
+  if (!str) return;
+  if (draw >= 0) { str.a.lerpVectors(str.a0, str.a1, draw); str.b.lerpVectors(str.b0, str.b1, draw); for (const m of str.limbs) if (m.morphTargetInfluences) m.morphTargetInfluences[0] = draw; }
+  for (const m of str.arrows) { m.position.set(0, nock.y - str.rest.y, nock.z - str.rest.z); m.updateMatrix(); }      // the nocked arrow rides the string (it stays on the bow's line, only back and forth)
+  const v = _sq.v || (_sq.v = new THREE.Vector3()), up = _sq.u || (_sq.u = new THREE.Vector3(0, 1, 0));
+  for (let i = 0; i < 2; i++) { const m = str.m[i], t = i ? str.b : str.a; v.copy(nock).sub(t); const l = v.length() || 1e-3; m.position.copy(t); m.quaternion.setFromUnitVectors(up, v.multiplyScalar(1 / l)); m.scale.set(1, l, 1); }
+}
+export const WEAPON_BODIES = Object.keys(BUILD).filter((k) => k !== 'arrow');

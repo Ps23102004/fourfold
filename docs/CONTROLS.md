@@ -48,3 +48,16 @@ weapon has its own buttons and always swings, and shooting has its own button wi
 - `tools/test-controls.mjs`: charged blow damage (14 / 18 / 24) and its validation, the aim-assist cones (pad, mouse, hip, bots), weapon rest directions.
 - `node tools/shot.mjs controls`: frames of the stance from the front, a light blow at the air, the wind-up and the landing, aiming and a shot,
   and a fake DualSense's L2 snapping onto a bot 15 degrees off.
+
+## Weapon powers and the bow (2026-11-16, second pass)
+- **Bow (Dhanush), R2 / Z + left mouse held:** a real draw. Press: he nocks (0.12 s), the drawing hand pulls the string back to the cheek over
+  0.55 s while the limbs bend (morph targets in `weapons-mesh.js`, the string and the nocked arrow follow the hand, `fighter.js bowFrame`).
+  Let go: the arrow's speed x(0.55 + 0.75 draw) and damage x(0.5 + 1.7 draw) (`spells.js BOW_SHOT`, cast field `dr`, validated 0..1 on arrows only):
+  a snatched arrow ~24 m/s and 3 dmg, a full draw ~56 m/s and 14 dmg (Agni). Held at full draw: focus drains 7/s (no regeneration while
+  drawn), the arms tremble more each second, and the element loads into the arrow over 0.8 s (fire on its point). Half a load: the fire arrow
+  (the deva's heavy, arrow-shaped); a full load: three of them in a fan. Out of focus at full draw: it looses by itself. Aiming without
+  drawing keeps the bow raised with an arrow nocked. Act names: `w_aimbow`, `w_bowdraw`, `w_loose`. Constants: `weapons.js BOW`.
+- **Every other weapon, R2 held:** the element loads into the raised weapon (`w_wind`), then he hurls divine copies of it (astras): one at half
+  charge, three at full. Spears and tridents fly point first in flame, maces, axes and swords tumble, the chakra spins flat. The copies are the
+  deva's heavy (Flare Lance, Tidal Orb, Boulder...) with the weapon drawn inside it (`s.wp`, from the caster's own record, `vfx.js astra`).
+- Tests: `tools/test-controls.mjs` (28): draw speeds and damage by draw, the fire arrow, three at full load, focus drain, copies per weapon.

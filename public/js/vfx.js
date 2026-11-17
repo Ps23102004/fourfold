@@ -19,6 +19,7 @@ import { bolt, branch, chain } from './lightning.js';
 import { createMount } from './mounts.js';
 import { EL as GAME_EL } from './elements.js';
 import { WEAPONS, isFinisher } from './weapons.js';
+import { buildWeapon } from './weapons-mesh.js';
 
 const TAU = Math.PI * 2;
 const TK = 14;                       // trail points per record
@@ -1636,7 +1637,7 @@ export function createVfx(scene, ctx) {
       R.r = clamp(num(e.r, cat === 2 ? 3 : 0.25), 0.05, 40);
       R.h = clamp(num(e.h, 0), 0, 60);
       R.age = clamp(num(e.age, tm - R.born), 0, 1e5); R.life = clamp(num(e.life, 0), 0, 1e5);
-      R.tgt = str(e.tgt); R.i = Number.isFinite(e.i) ? e.i : -1; R.bw = e.bw === 1 ? 1 : 0; R.jd = num(e.jd, 0); R.af = e.af && typeof e.af === 'object' && e.af.b && Number.isFinite(e.af.b.x + e.af.b.y + e.af.b.z) ? e.af : null;
+      R.tgt = str(e.tgt); R.i = Number.isFinite(e.i) ? e.i : -1; R.bw = e.bw === 1 ? 1 : 0; R.wp = cat === 0 && typeof e.wp === 'string' && Object.hasOwn(WEAPONS, e.wp) ? e.wp : ''; R.jd = num(e.jd, 0); R.af = e.af && typeof e.af === 'object' && e.af.b && Number.isFinite(e.af.b.x + e.af.b.y + e.af.b.z) ? e.af : null;
       R.sx = num(e.sx, NaN); R.sy = num(e.sy, NaN); R.sz = num(e.sz, NaN); R.dl = num(e.dl, 0);      // round 4: the wrath's source in the arena, its strike delay
       R.molten = !!e.molten; R.lit = !!e.lit; R.wait = clamp(num(e.wait, num(e.hover, 0)), 0, 10); R.owner = str(e.owner);
       if (cat === 1) {
@@ -1655,6 +1656,27 @@ export function createVfx(scene, ctx) {
     }
   }
 
+  // ------------------------------------------------------------ the thrown weapons (docs/CONTROLS.md): a shot with s.wp carries the caster's weapon (a bow's: an arrow),
+  // inside the element's own shot. Points fly point first; the rest tumble end over end round their middle; the chakra spins flat. Pooled per weapon and colour
+  const astraPool = new Map(), _aq = new THREE.Quaternion(), _aq2 = new THREE.Quaternion(), _av = new THREE.Vector3(), _aY = new THREE.Vector3(0, 1, 0), _aX = new THREE.Vector3(1, 0, 0);
+  const POINT = { shakti: 1, trishul: 1, danda: 1, dhanush: 1 };
+  function astra(R, drop = false) {
+    if (drop || !R.wp || R.fade !== 0) { if (R.wg) { R.wg.visible = false; astraPool.get(R.wgk).push(R.wg); R.wg = null; } return; }
+    const id = R.wp === 'dhanush' ? 'arrow' : R.wp, C = elc(R.el), key = id + '|' + R.el;
+    if (!R.wg) {
+      let P = astraPool.get(key); if (!P) astraPool.set(key, (P = []));
+      if (!P.length) { const w = buildWeapon(THREE, id, new THREE.Color(C[0], C[1], C[2]).getHex()); if (!w) { R.wp = ''; return; } w.group.userData.len = w.len; w.group.scale.setScalar(id === 'arrow' ? 1.5 : 1.2); scene.add(w.group); P.push(w.group); }
+      R.wg = P.pop(); R.wgk = key; R.wg.visible = true;
+    }
+    const g = R.wg, L = g.userData.len * g.scale.x, age = tm - R.born;
+    _av.set(R.dx, R.dy, R.dz); if (_av.lengthSq() < 1e-6) _av.set(0, 0, 1); _av.normalize();
+    if (POINT[R.wp]) { g.quaternion.setFromUnitVectors(_aY, _av); g.position.set(R.x - _av.x * L * .7, R.y - _av.y * L * .7, R.z - _av.z * L * .7); }
+    else if (R.wp === 'chakra') { _aq.setFromAxisAngle(_aY, age * 22); _aq2.setFromAxisAngle(_aX, Math.PI / 2); g.quaternion.copy(_aq).multiply(_aq2); g.position.set(R.x, R.y, R.z); _av.set(0, .3 * g.scale.x, 0).applyQuaternion(g.quaternion); g.position.sub(_av); }
+    else {      // end over end about the axis across the flight
+      _aq.setFromUnitVectors(_aY, _av); _aq2.setFromAxisAngle(_aX, age * 18); g.quaternion.copy(_aq).multiply(_aq2);
+      _av.set(0, L * .5, 0).applyQuaternion(g.quaternion); g.position.set(R.x - _av.x, R.y - _av.y, R.z - _av.z);
+    }
+  }
   // ------------------------------------------------------------ shots
   function drawShot(R, k, dt) {
     const kind = R.kind, el = R.el;
@@ -2323,8 +2345,8 @@ export function createVfx(scene, ctx) {
     r4Fighter(f, S, st, C, x, y, z, cx, cy, cz, yaw, alive, dt);
     if (!alive) { S.prevCharge = 0; S.prevFrozen = 0; S.prevArmor = 0; S.prevHeld = 0; return; }
     drawMelee(f, S, C, dt);
-    // charging a heavy
-    const ch = clamp(num(f.charge, 0), 0, 1);
+    // charging a heavy (a drawn bow: f.charge is half draw, half load; only the load glows, on the arrow's point)
+    const ch = f.act === 'w_bowdraw' ? clamp((num(f.charge, 0) - 0.5) * 2, 0, 1) : clamp(num(f.charge, 0), 0, 1);
     if (ch > 0.01) {
       let hx = cx + fx * 0.45, hy = cy, hz = cz + fz * 0.45;
       if (typeof f.handPos === 'function') {
@@ -2332,8 +2354,9 @@ export function createVfx(scene, ctx) {
         const sx = _a.x + _b.x, sy = _a.y + _b.y, sz = _a.z + _b.z;
         if (Number.isFinite(sx + sy + sz)) { hx = sx * 0.5; hy = sy * 0.5; hz = sz * 0.5; }
       }
-      const wind = f.act === 'w_wind', s = (0.1 + 0.3 * ch) * (wind ? 0.55 : 1), el = f.el;      // a held heavy weapon blow (docs/CONTROLS.md): the element gathers small on the raised weapon's head, not a ball over the body
-      if (el === 'storm' || el === 'shade' || wind) { propTip(f, _v); if (Number.isFinite(_v.x + _v.y + _v.z)) { hx = _v.x; hy = _v.y; hz = _v.z; } }
+      const bowA = f.act === 'w_aimbow' || f.act === 'w_bowdraw', wind = f.act === 'w_wind' || bowA, s = (0.1 + 0.3 * ch) * (bowA ? 0.4 : wind ? 0.55 : 1), el = f.el;      // a weapon loading (docs/CONTROLS.md): the element gathers small on the raised weapon's head, or on the drawn arrow's point, not a ball over the body
+      if (bowA) { limbPos(f, 1, _v); if (Number.isFinite(_v.x + _v.y + _v.z)) { hx = _v.x + fx * 0.5; hy = _v.y; hz = _v.z + fz * 0.5; } }
+      else if (el === 'storm' || el === 'shade' || wind) { propTip(f, _v); if (Number.isFinite(_v.x + _v.y + _v.z)) { hx = _v.x; hy = _v.y; hz = _v.z; } }
       if (el === 'storm') {      // the vajra gathers the storm: a crackling ball at its tip, arcs leaping off it
         _q.identity(); orbs.add(mat(hx, hy, hz, s * 0.7, s * 0.7, s * 0.7), S.seed, 0.2 + 0.4 * ch, 0, 0, STORM[0], STORM[1], STORM[2], 0.5 * camK(hx, hy, hz));
         for (let i = 0; i < 1 + (ch > 0.6 ? 1 : 0); i++) zap(hx, hy, hz, hx + brnd(-0.7, 0.7, S.seed + 1 + i * 7) * (0.4 + ch), hy + brnd(-0.6, 0.6, S.seed + 2 + i * 7) * (0.4 + ch), hz + brnd(-0.7, 0.7, S.seed + 3 + i * 7) * (0.4 + ch), S.seed + i + bph, 0.035, STORM, 0.9, 0, 9);
@@ -4614,8 +4637,10 @@ export function createVfx(scene, ctx) {
         if (maps[R.cat].get(R.key) === R) maps[R.cat].delete(R.key);
       }
       drawRec(R, dt);
+      if (R.wp || R.wg) astra(R);
       if (R.fade < 0 && !(R.cat === 0 && trailAlive(R, R.tl))) {
-        R.key = null; R.af = null; pool.push(R);
+        if (R.wg) astra(R, true);
+        R.key = null; R.af = null; R.wp = ''; pool.push(R);
         live[i] = live[liveN - 1]; live[liveN - 1] = null; liveN--; i--;
       }
     }
