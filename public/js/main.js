@@ -565,7 +565,7 @@ function winClip() {
 
 // ---- loop
 const FAR2 = 20 * 20;      // past 20 m a fighter's cloth is not simulated: at that size its sway does not show
-const clock = new THREE.Clock();
+const clock = { t0: performance.now() / 1000, last: performance.now() / 1000, getDelta() { const n = performance.now() / 1000, d = n - this.last; this.last = n; return d; }, getElapsedTime() { return performance.now() / 1000 - this.t0; } };      // THREE.Clock is deprecated in r187 (a console warning on every load); this keeps its two calls
 let stepDt = 0, skipDraw = false, devFreeze = false;      // devFreeze: the live loop barely advances, so ff.step() is the only clock (tools/shot.mjs frame-by-frame captures)
 const frame = () => {
   const raw = stepDt || (devFreeze ? (clock.getDelta(), 1e-4) : Math.max(1e-4, Math.min(clock.getDelta(), 1 / 30))), dt = raw;

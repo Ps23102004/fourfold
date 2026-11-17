@@ -11,6 +11,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createDestruct } from './destruct.js';
 import { createFlames } from './flames.js';
+import { SEALS } from './seals.js';
 
 const PI = Math.PI, TAU = PI * 2;
 const SUN_DIR = new THREE.Vector3(0.52, 0.78, 0.69).normalize();   // morning sun in the south-east, 42 degrees up (lower and every view toward it glared off the floor)
@@ -1197,6 +1198,7 @@ void main(){
   }
 
   // ---------- merge the static buckets ----------
+  for (const [x0, x1, z0, z1, y] of SEALS.swarga) { vbox(M.pale, x0, x1, y - 0.3, y, z0, z1, 0.02); cbox(x0, x1, y - 6, y, z0, z1); }      // seams in the floor found by the crowd test: a visible tile with its collision (public/js/seals.js)
   for (const [mat, list] of buckets) {
     const g = mergeGeometries(list);
     if (!g) throw new Error('arena-swarga: merge failed for a material bucket');

@@ -1,0 +1,549 @@
+{
+ "model": "nvidia/Nemotron-3-Ultra-550b-a55b",
+ "seconds": 13.509,
+ "tokensIn": 2732,
+ "tokensOut": 3929,
+ "summary": {
+  "game": "FOURFOLD, a 3D arena fighter (six elemental devas, five arenas, 1 to 6 fighters, bots with human-style erratic input added on top)",
+  "crowd": {
+   "players": 1000,
+   "personasWrittenBy": "Nemotron Nano",
+   "matches": 286,
+   "crashedMatches": 0,
+   "gameSecondsPerMatchLimit": 90,
+   "matchesFinishedWithinLimit": 188,
+   "noKnockoutInMatch": 18
+  },
+  "means": {
+   "stuckSeconds": 0.14,
+   "wallPushSeconds": 0.76,
+   "selfRingouts": 0.34,
+   "idleMaxSeconds": 0.27,
+   "lotusTakes": 1.42,
+   "friendlyDamage": 0,
+   "msPerFrame": 0.46
+  },
+  "perArena": {
+   "kailash": {
+    "matches": 60,
+    "unfinished": 12,
+    "selfRingouts": 9,
+    "stuckSec": 5,
+    "wallPushSec": 44.19999999999999,
+    "livingSec": 9756,
+    "koCount": 150,
+    "stuckPer1000LivingSec": 0.51
+   },
+   "samudra": {
+    "matches": 55,
+    "unfinished": 25,
+    "selfRingouts": 5,
+    "stuckSec": 8,
+    "wallPushSec": 19.4,
+    "livingSec": 9448,
+    "koCount": 220,
+    "stuckPer1000LivingSec": 0.85
+   },
+   "mandir": {
+    "matches": 80,
+    "unfinished": 32,
+    "selfRingouts": 25,
+    "stuckSec": 23,
+    "wallPushSec": 104.19999999999999,
+    "livingSec": 14301,
+    "koCount": 232,
+    "stuckPer1000LivingSec": 1.61
+   },
+   "naraka": {
+    "matches": 41,
+    "unfinished": 13,
+    "selfRingouts": 28,
+    "stuckSec": 1,
+    "wallPushSec": 25.500000000000004,
+    "livingSec": 8402,
+    "koCount": 128,
+    "stuckPer1000LivingSec": 0.12
+   },
+   "swarga": {
+    "matches": 50,
+    "unfinished": 16,
+    "selfRingouts": 31,
+    "stuckSec": 2,
+    "wallPushSec": 22.100000000000005,
+    "livingSec": 7866,
+    "koCount": 181,
+    "stuckPer1000LivingSec": 0.25
+   }
+  },
+  "perMode": {
+   "teams": {
+    "matches": 107,
+    "unfinished": 6,
+    "selfRingouts": 29,
+    "stuckSec": 14,
+    "wallPushSec": 79.9,
+    "livingSec": 19341,
+    "koCount": 298,
+    "stuckPer1000LivingSec": 0.72
+   },
+   "ffa": {
+    "matches": 83,
+    "unfinished": 74,
+    "selfRingouts": 61,
+    "stuckSec": 25,
+    "wallPushSec": 115.2,
+    "livingSec": 24713,
+    "koCount": 535,
+    "stuckPer1000LivingSec": 1.01
+   },
+   "duel": {
+    "matches": 71,
+    "unfinished": 0,
+    "selfRingouts": 1,
+    "stuckSec": 0,
+    "wallPushSec": 20.3,
+    "livingSec": 3852,
+    "koCount": 71,
+    "stuckPer1000LivingSec": 0
+   },
+   "trial": {
+    "matches": 25,
+    "unfinished": 18,
+    "selfRingouts": 7,
+    "stuckSec": 0,
+    "wallPushSec": 0,
+    "livingSec": 1866,
+    "koCount": 7,
+    "stuckPer1000LivingSec": 0
+   }
+  },
+  "archetypesInCrowd": {
+   "speed-runner": {
+    "players": 68
+   },
+   "combo-hunter": {
+    "players": 95
+   },
+   "turtle": {
+    "players": 118
+   },
+   "chaotic": {
+    "players": 46
+   },
+   "aggressive-rusher": {
+    "players": 133
+   },
+   "kiter": {
+    "players": 104
+   },
+   "edge-camper": {
+    "players": 67
+   },
+   "flyer": {
+    "players": 112
+   },
+   "exploit-hunter": {
+    "players": 62
+   },
+   "button-masher": {
+    "players": 76
+   },
+   "confused-newbie": {
+    "players": 54
+   },
+   "grabber": {
+    "players": 54
+   },
+   "rusher": {
+    "players": 1
+   },
+   "mixed": {
+    "players": 3
+   },
+   "ranged": {
+    "players": 7
+   }
+  },
+  "worstMatches": {
+   "stuckSeconds": [
+    {
+     "matchId": 185,
+     "arena": "mandir",
+     "mode": "teams",
+     "fighters": 6,
+     "stuckSeconds": 8,
+     "devas": "fire,water,storm,shade,water,water"
+    },
+    {
+     "matchId": 272,
+     "arena": "mandir",
+     "mode": "ffa",
+     "fighters": 3,
+     "stuckSeconds": 6,
+     "devas": "storm,water,fire"
+    },
+    {
+     "matchId": 255,
+     "arena": "mandir",
+     "mode": "ffa",
+     "fighters": 5,
+     "stuckSeconds": 5,
+     "devas": "shade,wind,fire,water,earth"
+    },
+    {
+     "matchId": 71,
+     "arena": "kailash",
+     "mode": "ffa",
+     "fighters": 5,
+     "stuckSeconds": 2,
+     "devas": "shade,wind,storm,shade,water"
+    },
+    {
+     "matchId": 85,
+     "arena": "samudra",
+     "mode": "ffa",
+     "fighters": 3,
+     "stuckSeconds": 2,
+     "devas": "water,earth,earth"
+    },
+    {
+     "matchId": 138,
+     "arena": "samudra",
+     "mode": "ffa",
+     "fighters": 3,
+     "stuckSeconds": 2,
+     "devas": "storm,earth,water"
+    },
+    {
+     "matchId": 10,
+     "arena": "swarga",
+     "mode": "ffa",
+     "fighters": 5,
+     "stuckSeconds": 1,
+     "devas": "wind,fire,storm,shade,wind"
+    },
+    {
+     "matchId": 25,
+     "arena": "samudra",
+     "mode": "ffa",
+     "fighters": 3,
+     "stuckSeconds": 1,
+     "devas": "shade,water,storm"
+    }
+   ],
+   "wallPushSeconds": [
+    {
+     "matchId": 272,
+     "arena": "mandir",
+     "mode": "ffa",
+     "fighters": 3,
+     "wallPushSeconds": 10.53,
+     "devas": "storm,water,fire"
+    },
+    {
+     "matchId": 264,
+     "arena": "mandir",
+     "mode": "ffa",
+     "fighters": 3,
+     "wallPushSeconds": 7.77,
+     "devas": "fire,shade,water"
+    },
+    {
+     "matchId": 255,
+     "arena": "mandir",
+     "mode": "ffa",
+     "fighters": 5,
+     "wallPushSeconds": 7.68,
+     "devas": "shade,wind,fire,water,earth"
+    },
+    {
+     "matchId": 219,
+     "arena": "mandir",
+     "mode": "ffa",
+     "fighters": 3,
+     "wallPushSeconds": 6.27,
+     "devas": "wind,water,earth"
+    },
+    {
+     "matchId": 183,
+     "arena": "mandir",
+     "mode": "ffa",
+     "fighters": 3,
+     "wallPushSeconds": 5.98,
+     "devas": "shade,shade,shade"
+    },
+    {
+     "matchId": 105,
+     "arena": "mandir",
+     "mode": "teams",
+     "fighters": 6,
+     "wallPushSeconds": 4.68,
+     "devas": "fire,fire,shade,fire,shade,earth"
+    },
+    {
+     "matchId": 142,
+     "arena": "naraka",
+     "mode": "teams",
+     "fighters": 6,
+     "wallPushSeconds": 3.95,
+     "devas": "earth,water,storm,wind,wind,earth"
+    },
+    {
+     "matchId": 276,
+     "arena": "mandir",
+     "mode": "ffa",
+     "fighters": 3,
+     "wallPushSeconds": 3.93,
+     "devas": "storm,storm,wind"
+    }
+   ],
+   "selfRingouts": [
+    {
+     "matchId": 152,
+     "arena": "naraka",
+     "mode": "ffa",
+     "fighters": 5,
+     "selfRingouts": 6,
+     "devas": "wind,earth,water,earth,water"
+    },
+    {
+     "matchId": 200,
+     "arena": "mandir",
+     "mode": "ffa",
+     "fighters": 5,
+     "selfRingouts": 4,
+     "devas": "earth,water,wind,shade,water"
+    },
+    {
+     "matchId": 271,
+     "arena": "swarga",
+     "mode": "ffa",
+     "fighters": 5,
+     "selfRingouts": 4,
+     "devas": "earth,storm,wind,wind,wind"
+    },
+    {
+     "matchId": 51,
+     "arena": "mandir",
+     "mode": "ffa",
+     "fighters": 5,
+     "selfRingouts": 3,
+     "devas": "earth,storm,shade,fire,storm"
+    },
+    {
+     "matchId": 172,
+     "arena": "swarga",
+     "mode": "ffa",
+     "fighters": 3,
+     "selfRingouts": 3,
+     "devas": "storm,earth,wind"
+    },
+    {
+     "matchId": 206,
+     "arena": "naraka",
+     "mode": "ffa",
+     "fighters": 5,
+     "selfRingouts": 3,
+     "devas": "storm,earth,fire,shade,water"
+    },
+    {
+     "matchId": 13,
+     "arena": "mandir",
+     "mode": "ffa",
+     "fighters": 5,
+     "selfRingouts": 2,
+     "devas": "earth,wind,shade,fire,storm"
+    },
+    {
+     "matchId": 24,
+     "arena": "swarga",
+     "mode": "teams",
+     "fighters": 6,
+     "selfRingouts": 2,
+     "devas": "storm,storm,earth,fire,fire,storm"
+    }
+   ],
+   "idleMax": [
+    {
+     "matchId": 27,
+     "arena": "kailash",
+     "mode": "teams",
+     "fighters": 4,
+     "idleMax": 1.5,
+     "devas": "earth,storm,wind,earth"
+    },
+    {
+     "matchId": 226,
+     "arena": "samudra",
+     "mode": "duel",
+     "fighters": 2,
+     "idleMax": 1.5,
+     "devas": "wind,fire"
+    },
+    {
+     "matchId": 47,
+     "arena": "kailash",
+     "mode": "teams",
+     "fighters": 6,
+     "idleMax": 1.23,
+     "devas": "wind,water,shade,shade,earth,shade"
+    },
+    {
+     "matchId": 217,
+     "arena": "mandir",
+     "mode": "teams",
+     "fighters": 4,
+     "idleMax": 1.08,
+     "devas": "earth,shade,wind,shade"
+    },
+    {
+     "matchId": 245,
+     "arena": "mandir",
+     "mode": "teams",
+     "fighters": 6,
+     "idleMax": 0.98,
+     "devas": "fire,water,wind,water,wind,shade"
+    }
+   ],
+   "msPerFrame": [
+    {
+     "matchId": 8,
+     "arena": "naraka",
+     "mode": "teams",
+     "fighters": 6,
+     "msPerFrame": 1.72,
+     "devas": "earth,shade,earth,wind,storm,storm"
+    },
+    {
+     "matchId": 2,
+     "arena": "mandir",
+     "mode": "teams",
+     "fighters": 4,
+     "msPerFrame": 1.7,
+     "devas": "wind,storm,wind,earth"
+    },
+    {
+     "matchId": 13,
+     "arena": "mandir",
+     "mode": "ffa",
+     "fighters": 5,
+     "msPerFrame": 1.65,
+     "devas": "earth,wind,shade,fire,storm"
+    },
+    {
+     "matchId": 14,
+     "arena": "kailash",
+     "mode": "teams",
+     "fighters": 6,
+     "msPerFrame": 1.47,
+     "devas": "wind,water,fire,water,fire,earth"
+    },
+    {
+     "matchId": 24,
+     "arena": "swarga",
+     "mode": "teams",
+     "fighters": 6,
+     "msPerFrame": 1.45,
+     "devas": "storm,storm,earth,fire,fire,storm"
+    }
+   ]
+  },
+  "notes": "validateState throws on any NaN or infinite value in a fighter, shot, zone or construct; none was thrown. A match that does not finish in 90 game seconds is not necessarily a bug (a full round can last 154 s)."
+ },
+ "findings": [
+  {
+   "title": "Mandir arena collision/stuck issues",
+   "severity": "high",
+   "evidence": "Mandir stuckPer1000LivingSec 1.61 (highest), 32/80 unfinished; worst stuckSeconds 8,6,5 in matches 185,272,255; wallPushSeconds up to 10.53 in match 272.",
+   "matchIds": [
+    185,
+    272,
+    255,
+    264,
+    183
+   ],
+   "suspectedCause": "Guess: mandir navmesh or collider geometry traps fighters.",
+   "nextCheck": "Inspect mandir collision meshes and navmesh bounds; add debug visualization for stuck fighters.",
+   "verified": {
+    "matchIdsExist": true,
+    "matchIdsInSummary": true,
+    "dropped": []
+   }
+  },
+  {
+   "title": "FFA mode excessive unfinished and self-ringouts",
+   "severity": "high",
+   "evidence": "FFA unfinished 74/83 matches, selfRingouts 61 total; worst selfRingouts 6,4,4 in matches 152,200,271.",
+   "matchIds": [
+    152,
+    200,
+    271,
+    51,
+    172
+   ],
+   "suspectedCause": "Guess: FFA lacks proper win condition or ringout zones too lethal; possibly erratic personas.",
+   "nextCheck": "Verify FFA termination logic and ringout trigger volumes; test with deterministic bots.",
+   "verified": {
+    "matchIdsExist": true,
+    "matchIdsInSummary": true,
+    "dropped": []
+   }
+  },
+  {
+   "title": "Naraka and Swarga high self-ringout rates",
+   "severity": "medium",
+   "evidence": "Naraka 28 selfRingouts in 41 matches, Swarga 31 in 50; worst 6,3,4 in matches 152,206,271.",
+   "matchIds": [
+    152,
+    206,
+    271,
+    172
+   ],
+   "suspectedCause": "Guess: ringout boundaries too close to spawn or movement abilities overshoot; erratic personas may contribute.",
+   "nextCheck": "Measure ringout zone distances from spawn points; log ringout positions.",
+   "verified": {
+    "matchIdsExist": true,
+    "matchIdsInSummary": true,
+    "dropped": []
+   }
+  },
+  {
+   "title": "Performance spikes in 6-fighter matches",
+   "severity": "medium",
+   "evidence": "msPerFrame up to 1.72 (mean 0.46) in matches 8,2,13,14,24 all with 6 fighters.",
+   "matchIds": [
+    8,
+    2,
+    13,
+    14,
+    24
+   ],
+   "suspectedCause": "Guess: per-fighter update cost scales superlinearly.",
+   "nextCheck": "Profile CPU time per fighter in 6v6; check broadphase and ability loops.",
+   "verified": {
+    "matchIdsExist": true,
+    "matchIdsInSummary": true,
+    "dropped": []
+   }
+  },
+  {
+   "title": "AI idle stalls up to 1.5s",
+   "severity": "low",
+   "evidence": "idleMax 1.5s in matches 27 (teams) and 226 (duel); mean idleMax 0.27s.",
+   "matchIds": [
+    27,
+    226,
+    47,
+    217,
+    245
+   ],
+   "suspectedCause": "Guess: behavior tree deadlock or target loss with erratic personas.",
+   "nextCheck": "Instrument AI state transitions during idle; test with fixed personas.",
+   "verified": {
+    "matchIdsExist": true,
+    "matchIdsInSummary": true,
+    "dropped": []
+   }
+  }
+ ]
+}

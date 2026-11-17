@@ -412,7 +412,7 @@ export function createPipeline(renderer, scene, camera, opts = {}) {
   }
 
   // heat sources (vfx.js) to screen space; with none on screen the pass is skipped and costs nothing
-  const hv = new THREE.Vector3(), clock = new THREE.Clock(), hc = [];
+  const hv = new THREE.Vector3(), clock = { t0: performance.now() / 1000, last: performance.now() / 1000, getDelta() { const n = performance.now() / 1000, d = n - this.last; this.last = n; return d; }, getElapsedTime() { return performance.now() / 1000 - this.t0; } }, hc = [];
   function heatSetup() {
     if (!heat) return;
     const src = scene.userData.fxHeat, U = heat.uniforms; let n = 0;
