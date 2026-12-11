@@ -1,7 +1,36 @@
 # FOURFOLD
 
-A multi-player Web3D arena fighter. Up to six players each take one of six devas and fight in
-one of five arenas (the game started with four devas, hence the name):
+**A multiplayer 3D arena fighter for the browser, built around six Hindu devas.** Pick a god, pick a weapon, and fight up to five others (people and AI together) in five hand-built realms. No install for players: one link, any desktop Chrome.
+
+![Yama in Naraka, Yama's hall of lava and basalt](docs/img/naraka.jpg)
+
+| Mount Kailash | Mountain Mandir | Swarga Lok |
+|---|---|---|
+| ![Varuna on Mount Kailash](docs/img/kailash.jpg) | ![Mountain Mandir at dusk](docs/img/mandir.jpg) | ![Indra's heaven, Swarga Lok](docs/img/swarga.jpg) |
+
+## Quick start
+
+```bash
+git clone https://github.com/Ps23102004/fourfold.git
+cd fourfold
+npm install
+npm start
+```
+
+Open <http://localhost:3000> and press **Play**. Needs Node 18 or newer. Or with Docker: `docker compose up --build`.
+
+## What is in it
+
+- **Six devas, each with their own kit:** fire, water, earth, wind, storm and judgment, with 4 spells, a heavy and light attack, a grab, an ultimate and a wrath meter.
+- **Five realms with living terrain:** lava that burns, ice that is slippery, a tide that rises and falls, destructible walls and pillars.
+- **Online rooms up to 6 fighters,** humans and AI bots mixed, with in-browser voice chat. Share a link and everyone lands in the same room.
+- **Match modes:** Last Standing, Team Battle, Deathmatch, Team Deathmatch and Solo Trial, with scoring, finishers and an MVP results screen.
+- **Keyboard and mouse or gamepad.**
+- **Built in code:** procedural VFX, cloth, lightning, flames and fracture; only the base character models are third party (CC0).
+
+Three.js (WebGL) in the browser, Node + Express + Socket.IO on the server. Started as a CSCI 310 final project.
+
+## The devas and realms
 
 | Deva | Element | Style |
 |---|---|---|
@@ -19,8 +48,6 @@ one of five arenas (the game started with four devas, hence the name):
 | **Naraka** | Yama's hall: basalt islands, a lava channel (it burns) and the river Vaitarani |
 | **Mount Kailash** | snow, prayer flags and a frozen pool (ice is slippery) |
 | **Kshira Sagara** | the ocean of milk by moonlight, with a tide that rises and falls |
-
-CSCI 310 final project. Three.js (WebGL) in the browser, Node + Express + Socket.IO on the server.
 
 ## Run it
 
@@ -315,3 +342,7 @@ Online play needs one always-on Node server (Socket.IO keeps every room in memor
 - Everything else (arena, effects, faces, crowns and jewelry, sounds, game code) is made in code for this project.
 - Built with AI helpers as described in `docs/DEV_NOTEBOOK.md` (Claude as lead and builders, GPT 6.1 Sol for the bots, Bonsai 2 27B for the health bars, Qwen 3.8 27B for the lightning paths, the combo matcher and the fracture cutter)
 - The clips in `public/assets/cine/` were generated on my own computer with HunyuanVideo 1.5 (ComfyUI), each starting from a still of the deva taken in this game..
+
+## Licence
+
+MIT for the original code and content (see `LICENSE`). Third-party assets keep their own licences, listed under Credits.
