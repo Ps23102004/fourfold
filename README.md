@@ -28,7 +28,7 @@ Open <http://localhost:3000> and press **Play**. Needs Node 18 or newer. Or with
 - **Keyboard and mouse or gamepad.**
 - **Built in code:** procedural VFX, cloth, lightning, flames and fracture; only the base character models are third party (CC0).
 
-Three.js (WebGL) in the browser, Node + Express + Socket.IO on the server. Started as a CSCI 310 final project.
+Three.js (WebGL) in the browser, Node + Express + Socket.IO on the server.
 
 ## The devas and realms
 
@@ -51,7 +51,7 @@ Three.js (WebGL) in the browser, Node + Express + Socket.IO on the server. Start
 
 ## Run it
 
-### With Docker (what the assignment asks for)
+### With Docker
 
 ```bash
 docker compose up --build
@@ -252,18 +252,6 @@ Full descriptions, numbers and the hand-to-hand moves: press **M** in the game, 
 - Agni and Vayu are the strong fliers. Flight burns focus and does not refill until you land.
 - Standing in the pool gives Varuna faster focus; a fire shot through the big brazier gets stronger.
 
-## Assignment requirements
-
-| Requirement | Where it is |
-|---|---|
-| Web3D | Three.js r187, `public/js/` |
-| Real-time message library, server-side JavaScript | Socket.IO, `server.js` and `public/js/net.js` |
-| Docker | `Dockerfile`, `docker-compose.yml` |
-| Interaction between players | fighting; element reactions between two players' abilities; freeing a frozen team-mate; riding a friend's updraft |
-| See other players' location and action | every client shows every fighter with the same animations (20 position updates a second; every cast is sent as an event and replayed) |
-| Uploaded custom texture | your emblem image hangs on banners on the temple wall for everyone to see |
-| Game flow changes with multiple players | the mode table above (Trial, Duel, Free-for-all, Teams 2 v 2 and 3 v 3); bots fill empty seats; the host's arena choice moves every player; finishers and props are decided for everyone |
-
 ## How the multi-player works
 
 - The server only relays messages and keeps the rooms (one per code from the page's address, `MAIN` without one; six seats each; the oldest
@@ -312,7 +300,6 @@ docs/ROUND4.md         combos, wrath, finishers, emotes, destruction, six fighte
 docs/ROUND7-MODES.md   game types, scoring, health lotus
 docs/ROUND8-WEAPONS.md weapons, kicks, strike assist, mash combos
 docs/CONTRACT.md       module interfaces
-docs/DEV_NOTEBOOK.md   developer notebook (iterations)
 docs/concepts/         concept art for the devas and the arena
 ```
 
@@ -340,7 +327,7 @@ Online play needs one always-on Node server (Socket.IO keeps every room in memor
   Fantasy, Universal Animation Library 1 and 2). See `public/assets/CREDITS.txt`.
 - Three.js, Socket.IO, Express.
 - Everything else (arena, effects, faces, crowns and jewelry, sounds, game code) is made in code for this project.
-- Built with AI helpers as described in `docs/DEV_NOTEBOOK.md` (Claude as lead and builders, GPT 6.1 Sol for the bots, Bonsai 2 27B for the health bars, Qwen 3.8 27B for the lightning paths, the combo matcher and the fracture cutter)
+- Built with AI helpers (Claude as lead and builders, GPT 6.1 Sol for the bots, Bonsai 2 27B for the health bars, Qwen 3.8 27B for the lightning paths, the combo matcher and the fracture cutter)
 - The clips in `public/assets/cine/` were generated on my own computer with HunyuanVideo 1.5 (ComfyUI), each starting from a still of the deva taken in this game..
 
 ## Licence

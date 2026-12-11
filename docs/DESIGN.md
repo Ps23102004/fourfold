@@ -1,6 +1,6 @@
 # FOURFOLD — design
 
-CSCI 310 final project: multi-player Web3D game (Three.js + Socket.IO). Due Tuesday 2026-11-17.
+Multi-player Web3D game (Three.js + Socket.IO).
 An original elemental arena fighter. Genre references the user likes: skill-shot elemental PvP arena
 games (third-person, martial-arts casting, raised cover, big readable effects). Everything here —
 name, kits, arena, look, code — is our own.
@@ -114,16 +114,6 @@ Not a blank box. A mountain-top monastery courtyard at dusk above a sea of cloud
 | 4 | **Teams 2 v 2** (or free-for-all, host's choice): best of 5 rounds; friendly fire off; team reactions matter |
 
 Before the host starts the match everyone is in **warm-up** in the arena: free practice, training dummies.
-
-## Assignment requirements
-| Requirement | Where |
-|---|---|
-| Real-time message library, server-side JS | Socket.IO relay, `server.js` |
-| Docker | `Dockerfile`, `docker-compose.yml` |
-| Interaction between players | fighting, team reactions, freeing a frozen friend, riding a friend's updraft |
-| See other players' location and action | 20 Hz snapshots drive the same animated fighter on every client; casts are events |
-| Uploaded custom texture | your emblem image: on your fighter's back banner and on your banner in the arena |
-| Rules change with player count | the modes table above |
 
 ## Art direction
 Stylised, painterly, saturated, readable at a glance. Golden-hour sky (orange to violet), warm lantern
